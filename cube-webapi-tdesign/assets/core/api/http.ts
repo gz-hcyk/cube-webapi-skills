@@ -209,6 +209,41 @@ function isAuthEndpoint(url?: string): boolean {
   )
 }
 
+/**
+ * 403 / 429 的分流钩子（由 main.ts 注入，避免 api 层直接 import router 造成循环依赖）。
+ *
+ * 为什么不在拦截器里直接 `router.push('/403')`：router → 视图 → api/http 是既存依赖方向，
+ * 反向 import 会在打包时形成循环，且在路由未初始化阶段（首屏首次请求）拿到 undefined。
+ * 注入式写法只多一行接线，却让 api 层保持「零业务依赖」。
+ */
+export interface HttpFaultInfo {
+  url?: string
+  message?: string
+  /** 429 时后端给出的建议等待秒数（Retry-After 头） */
+  retryAfter?: number
+}
+type HttpFaultHandler = (info: HttpFaultInfo) => void
+
+let forbiddenHandler: HttpFaultHandler | null = null
+let rateLimitedHandler: HttpFaultHandler | null = null
+
+/** 注册 403 处理（建议 `() => router.push('/403')`） */
+export function setForbiddenHandler(fn: HttpFaultHandler | null) {
+  forbiddenHandler = fn
+}
+/** 注册 429 处理（建议 `(i) => MessagePlugin.warning(...)`） */
+export function setRateLimitedHandler(fn: HttpFaultHandler | null) {
+  rateLimitedHandler = fn
+}
+
+/** 从错误响应的信封里取人话（403 常见形态：HTTP 403 + {code:403,message:"无权限"}） */
+function envelopeMessage(err: any): string | undefined {
+  const d = err?.response?.data
+  if (d && typeof d === 'object' && typeof d.message === 'string') return d.message
+  if (typeof d === 'string' && d) return d.slice(0, 200)
+  return undefined
+}
+
 function attachInterceptors(instance: AxiosInstance) {
   // 请求拦截：注入令牌（仅 Authorization: Bearer，铁律 H2）+ 租户（多租户）
   instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
@@ -233,6 +268,16 @@ function attachInterceptors(instance: AxiosInstance) {
       if (body && typeof body.code === 'number' && body.code !== 0) {
         // 信封 code=401（部分后端以 200 承载 401 语义）
         if (body.code === 401) handleUnauthorized()
+        // 信封 code=403：权限不足同样可能以 200 承载 → 触发全局 403 分流（不跳登录！）
+        if (body.code === 403) {
+          forbiddenHandler?.({ url: resp.config?.url, message: body.message })
+          return Promise.reject(new Error(body.message || '没有访问权限'))
+        }
+        // 信封 code=429：限流（部分网关把 429 也包成 200）
+        if (body.code === 429) {
+          rateLimitedHandler?.({ url: resp.config?.url, message: body.message })
+          return Promise.reject(new Error(body.message || '请求过于频繁，请稍后再试'))
+        }
         // 业务错误统一抛出，由调用方捕获
         return Promise.reject(new Error(body.message || '请求失败'))
       }
@@ -258,6 +303,21 @@ function attachInterceptors(instance: AxiosInstance) {
       }
       // HTTP 状态 401（认证端点 / 无 refreshToken）：清令牌 + 跳登录页
       if (status === 401) handleUnauthorized()
+      // HTTP 403：权限不足。**不清令牌、不跳登录**（跳登录会让人误以为掉线，实际是没权限）
+      if (status === 403) {
+        forbiddenHandler?.({ url, message: envelopeMessage(error) ?? '没有访问权限' })
+        return Promise.reject(new Error(envelopeMessage(error) ?? '没有访问权限'))
+      }
+      // HTTP 429：被限流。把 Retry-After 一起透出，方便提示「N 秒后再试」
+      if (status === 429) {
+        const ra = Number(error?.response?.headers?.['retry-after'])
+        rateLimitedHandler?.({
+          url,
+          message: envelopeMessage(error) ?? '请求过于频繁',
+          retryAfter: Number.isFinite(ra) ? ra : undefined,
+        })
+        return Promise.reject(new Error(envelopeMessage(error) ?? '请求过于频繁，请稍后再试'))
+      }
       return Promise.reject(error)
     },
   )

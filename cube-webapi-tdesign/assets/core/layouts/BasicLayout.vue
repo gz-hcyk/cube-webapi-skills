@@ -81,9 +81,14 @@
       </t-header>
 
       <t-content class="content">
-        <router-view v-slot="{ Component }">
-          <component :is="Component" :key="route.path" />
-        </router-view>
+        <!-- 多标签栏（B-05）：会话级页签，纯前端状态；首页标签常驻不可关 -->
+        <TabBar />
+        <div class="content-body">
+          <router-view v-slot="{ Component }">
+            <!-- key = 路径 + 重挂载计数器：同路径「刷新当前页」也能重建组件（见 utils/pageReload.ts） -->
+            <component :is="Component" :key="route.path + '#' + pageReloadKey" />
+          </router-view>
+        </div>
       </t-content>
     </t-layout>
 
@@ -103,6 +108,8 @@ import { useRoute, useRouter } from 'vue-router';
 // 此处不再内联 t-select：历史实现把租户选项硬编码在布局里，换项目必须改布局，
 // 且切换只改本地头、不调服务端——属「界面切了数据没切」的典型缺陷。
 import TenantSwitcher from '@/components/cube/TenantSwitcher.vue';
+import TabBar from '@/components/cube/TabBar.vue';
+import { pageReloadKey } from '@/utils/pageReload';
 // TDesign 事件回调类型从包根导入：t-select 的 @change 是 `(value: SelectValue<SelectOption>)`。
 // ⚠️ 参数位置按**逆变**检查（strictFunctionTypes），把它写成更窄的类型会 TS2322。
 //
@@ -258,8 +265,24 @@ function onUserMenu(d: DropdownClickValue) {
    （2026-09-13 CubeSkillLab 真机实测定位，见 troubleshooting G16） */
 .main-layout { min-width: 0; }
 /* 内容区：min-width:0 是关键——作为 t-layout 的 flex 子项，默认 min-width:auto 会被超宽表格撑大，
-   导致页面出现浏览器横向滚动条，且 t-table 自身横向滚动失效。 */
-.content { padding: 20px; overflow: auto; background: var(--cube-content-bg); min-width: 0; }
+   导致页面出现浏览器横向滚动条，且 t-table 自身横向滚动失效。
+   加入多标签栏后改为「纵向 flex 容器」：标签栏固定高度不滚动，正文在 .content-body 内滚动
+   （若仍让 .content 整体滚动，标签栏会跟着内容一起滚走，失去「页签常驻」的意义）。 */
+.content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--cube-content-bg);
+  min-width: 0;
+  padding: 0;
+}
+.content-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 20px;
+  overflow: auto;
+}
 
 /* 顶部布局：横向菜单作为顶栏，贴合容器底色、去掉默认描边 */
 .topbar-head { height: auto; padding: 0; background: var(--td-bg-color-container); border-bottom: 1px solid var(--td-component-stroke); }

@@ -9,6 +9,7 @@ import DashboardView from '@/pages/DashboardView.vue';
 import AccountView from '@/pages/AccountView.vue';
 import ActivateView from '@/pages/ActivateView.vue';
 import SsoCallbackView from '@/pages/SsoCallbackView.vue';
+import ErrorView from '@/pages/ErrorView.vue';
 
 /**
  * 免登录页（认证族）：登录 / 注册 / 忘记密码 / 账号激活。
@@ -22,7 +23,7 @@ export const GUEST_PATHS = ['/login', '/register', '/forgot-password', '/activat
  * SSO 回跳页必须在此列——它要做的是「把令牌写进本地」，若被「已登录 → dashboard」规则
  * 反向跳走，令牌就永远落不了库（表现为第三方登录后仍在登录页）。
  */
-export const PUBLIC_PATHS = ['/sso-callback'];
+export const PUBLIC_PATHS = ['/sso-callback', '/403', '/404'];
 
 /**
  * 组件可视化验证页（**仅 DEV 注册**，生产构建不暴露；连同对应 .vue 一起可整段删除）：
@@ -51,6 +52,19 @@ const router = createRouter({
     { path: '/activate', name: 'activate', component: ActivateView },
     // 第三方登录回跳落地页（公开路径，见上 PUBLIC_PATHS 说明）
     { path: '/sso-callback', name: 'sso-callback', component: SsoCallbackView },
+    // 错误页（公开路径：401/403 时用户可能已无令牌，页本身不能再被守卫踢走）
+    {
+      path: '/403',
+      name: 'forbidden',
+      component: ErrorView,
+      props: { code: 403 },
+    },
+    {
+      path: '/404',
+      name: 'not-found',
+      component: ErrorView,
+      props: { code: 404 },
+    },
     {
       path: '/',
       component: BasicLayout,
@@ -65,7 +79,9 @@ const router = createRouter({
         ...devRoutes,
       ],
     },
-    { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
+    // 未匹配路径 → 404 页（不再静默 redirect 到 dashboard：
+    // 静默重定向会让「链接写错」「功能未启用」两种故障都表现为「莫名回到首页」，无从排查）。
+    { path: '/:pathMatch(.*)*', name: 'fallback-404', component: ErrorView, props: { code: 404 } },
   ],
 });
 

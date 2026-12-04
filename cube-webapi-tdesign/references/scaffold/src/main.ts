@@ -10,6 +10,8 @@ import router from './router';
 import { store } from './stores';
 
 import { useSettingStore } from '@/stores/setting';
+import { setForbiddenHandler, setRateLimitedHandler } from '@/api/http';
+import { MessagePlugin } from 'tdesign-vue-next';
 
 import 'tdesign-vue-next/es/style/index.css';
 // 设计令牌：覆盖 TDesign 主题变量（默认品牌色 = 政务蓝 #0f4c9e）。
@@ -30,5 +32,20 @@ app.use(TDesign);
 // 铁律 C3②：启动即还原个性化偏好（主题模式 light/dark、品牌主色、布局、折叠）。
 // 由 setting store 以 inline style 写入 <html>，优先级高于样式表 → 首屏不闪色。
 useSettingStore().load();
+
+/**
+ * 全局 403 / 429 分流（B-08 / J-03）。
+ * 403 与 401 是**两件事**：401 掉线（清令牌回登录），403 只是没权限（留在原页、给可读解释）。
+ * 混为一谈的典型后果：越权点击后用户被踢回登录页，以为账号被停用。
+ */
+setForbiddenHandler((info) => {
+  // 已在错误页则不重复跳转（避免连续 403 触发抖动）
+  if (router.currentRoute.value.path === '/403') return;
+  router.push({ path: '/403', query: info.url ? { from: info.url } : undefined });
+});
+setRateLimitedHandler((info) => {
+  const wait = info.retryAfter ? `${info.retryAfter} 秒后` : '稍后';
+  MessagePlugin.warning(`请求过于频繁，请${wait}再试`);
+});
 
 app.mount('#app');

@@ -67,14 +67,69 @@
       </t-form-item>
     </t-form>
 
-    <!-- 工具栏（内联，对应魔方 MVC 的 _List_Toolbar.cshtml）：新增 / 批量删除，setting.enableToolbar 控制 -->
+    <!-- 工具栏（内联，对应魔方 MVC 的 _List_Toolbar.cshtml）：新增 / 导入 / 导出 / 删除全部 / 批量删除，
+         setting.enableToolbar 控制整体显隐；各按钮再按 enableAdd / isReadOnly / enableExport 等收窄 -->
     <t-space v-if="toolbarVisible" class="cube-list-toolbar">
       <t-button v-if="canAdd" theme="primary" @click="onAdd">
         <template #icon><t-icon name="add" /></template>新增
       </t-button>
+      <!-- 导入：一个入口吃掉 4 种格式（识别交给后端，前端只传原文件；见 api/entityTransfer.ts） -->
+      <t-button v-if="canImport" theme="default" variant="outline" :loading="importing" @click="onPickImport">
+        <template #icon><t-icon name="upload" /></template>导入
+      </t-button>
+      <input
+        ref="importInput"
+        type="file"
+        class="hidden-input"
+        accept=".xlsx,.xls,.csv,.json,.xml,.zip"
+        @change="onImportChange"
+      />
+      <!-- 导出：5 格式下拉。失败给显式提示（端点缺失时提示改 TRANSFER_ENDPOINTS），不静默 -->
+      <t-dropdown v-if="canExport" :options="exportOptions" trigger="click" @click="onExportPick">
+        <t-button theme="default" variant="outline" :loading="exporting">
+          <template #icon><t-icon name="download" /></template>导出
+        </t-button>
+      </t-dropdown>
       <t-button v-if="canDelete && selectedKeys.length" theme="danger" @click="onBatchDelete">
         批量删除（{{ selectedKeys.length }}）
       </t-button>
+      <!-- 删除全部：删「当前查询条件匹配的行」，无条件时禁用（清空整表属开发模式动作 C-09） -->
+      <t-tooltip :content="hasAppliedQuery ? '删除当前查询条件匹配的全部记录' : '请先设置筛选条件'">
+        <t-button
+          v-if="canDeleteAll"
+          theme="danger"
+          variant="outline"
+          :disabled="!hasAppliedQuery"
+          :loading="deletingAll"
+          @click="onDeleteAll"
+        >
+          删除全部
+        </t-button>
+      </t-tooltip>
+      <!-- 列设置（C-04）：显隐 + 顺序 + 恢复默认，按 area/controller 落 localStorage -->
+      <t-popup v-if="setting.enableColumnSetting !== false" trigger="click" placement="bottom-right">
+        <t-button theme="default" variant="outline" shape="square">
+          <t-icon name="setting" />
+        </t-button>
+        <template #content>
+          <div class="col-setting">
+            <div class="col-setting-head">
+              <b>列设置</b>
+              <t-link theme="primary" @click="resetColumns">恢复默认</t-link>
+            </div>
+            <div class="col-setting-list">
+              <label v-for="c in allColumns" :key="String(c.colKey)" class="col-setting-item">
+                <t-checkbox
+                  :checked="!hiddenCols.includes(String(c.colKey))"
+                  :disabled="c.colKey === 'operation'"
+                  @change="(v: boolean) => toggleColumn(c.colKey, v)"
+                />
+                <span>{{ c.title || c.colKey }}</span>
+              </label>
+            </div>
+          </div>
+        </template>
+      </t-popup>
       <!-- ▼ 覆盖点 L2：工具栏扩展按钮（对标 MVC 分部视图覆盖，用 res.loadData() 刷新） -->
       <slot name="toolbar-extra" :selected="selectedKeys" :reload="res.loadData" />
     </t-space>
@@ -204,7 +259,15 @@ import {
   selectListComponent,
 } from '../../api/fieldRender';
 import { camel, getRowKey, useEntityResource } from '../../api/useEntityResource';
-import { MessagePlugin } from 'tdesign-vue-next';
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
+import {
+  EXPORT_FORMATS,
+  deleteAllByQuery,
+  downloadExport,
+  exportCsvLocally,
+  importEntityFile,
+  type ExportFormat,
+} from '../../api/entityTransfer';
 // TDesign 官方类型从包根导入（铁律 R5）：t-form 的 @submit 回调是 SubmitContext，
 // 不是自定义的 `{ validateResult?, firstError? }`。
 import type { SubmitContext } from 'tdesign-vue-next';
@@ -274,7 +337,7 @@ const rows = computed(() => res.rows.value);
 const error = computed(() => res.error.value);
 const loading = computed(() => res.loading.value);
 const stat = computed(() => res.stat.value);
-const columns = computed(() => {
+const allColumns = computed(() => {
   // 关键：列定义只依赖 schema（字段集合），与字典分批到达解耦 → 数组引用稳定，列宽只算一次不抖；
   // 字典通过 getLookups() 在单元格渲染时按需读取（响应式），映射名称随后到达只更新单元格、不重建列。
   // 主键列（编号）显隐由独立 prop `showIdColumn` 控制（默认显示），
@@ -292,6 +355,79 @@ const columns = computed(() => {
     cols.push({ colKey: 'operation', title: '操作', fixed: 'right', width: 120 + extraActions * 68 });
   }
   return cols;
+});
+
+/* ---------- 列设置（C-04）：显隐 + 顺序 + 恢复默认，按实体落 localStorage ----------
+ * 为什么不落后端：列偏好在魔方里已有用户级配置端点（GetPageConfig/SetPageConfig），
+ * 但那是「页面级字段配置」，与「浏览器上的个人习惯」不是一回事；此处先做本地持久化，
+ * 换设备不同步（可接受），换实体互不干扰（必须）。
+ */
+const COL_STORE_KEY = `cube_cols_v1:${props.area}/${props.controller}`;
+
+interface ColSetting {
+  hidden: string[];
+  order: string[];
+}
+
+function loadColSetting(): ColSetting {
+  try {
+    const raw = localStorage.getItem(COL_STORE_KEY);
+    if (!raw) return { hidden: [], order: [] };
+    const v = JSON.parse(raw) as Partial<ColSetting>;
+    return {
+      hidden: Array.isArray(v.hidden) ? v.hidden.map(String) : [],
+      order: Array.isArray(v.order) ? v.order.map(String) : [],
+    };
+  } catch {
+    // 存储损坏/隐私模式：退化为「无个性化」，不影响列表可用
+    return { hidden: [], order: [] };
+  }
+}
+
+const initialColSetting = loadColSetting();
+const hiddenCols = ref<string[]>(initialColSetting.hidden);
+const orderCols = ref<string[]>(initialColSetting.order);
+
+function saveColSetting() {
+  try {
+    localStorage.setItem(COL_STORE_KEY, JSON.stringify({ hidden: hiddenCols.value, order: orderCols.value }));
+  } catch {
+    /* 配额满：只在本次会话生效 */
+  }
+}
+
+function toggleColumn(colKey: string, visible: boolean) {
+  // 操作列不允许隐藏（否则行操作全部消失，用户会以为功能坏了）
+  if (colKey === 'operation') return;
+  hiddenCols.value = visible ? hiddenCols.value.filter((k) => k !== colKey) : [...hiddenCols.value, colKey];
+  saveColSetting();
+}
+
+function resetColumns() {
+  hiddenCols.value = [];
+  orderCols.value = [];
+  try {
+    localStorage.removeItem(COL_STORE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 是否显示列设置入口：只读实体同样需要（它们恰恰列最多）。判据在模板里直接读 setting，
+ *  避免在此处引用后面才声明的 setting（前向引用虽能跑，但 lint 会亮 no-use-before-define）。 */
+
+/** 实际渲染的列 = 元数据默认列 → 应用保存的顺序 → 剔除隐藏列 */
+const columns = computed(() => {
+  const full = allColumns.value;
+  const order = orderCols.value;
+  let list = full;
+  if (order.length) {
+    const byKey = new Map(full.map((c) => [c.colKey as string, c]));
+    const ordered = order.map((k) => byKey.get(k)).filter((c): c is (typeof full)[number] => !!c);
+    const rest = full.filter((c) => !order.includes(String(c.colKey)));
+    list = [...ordered, ...rest];
+  }
+  return list.filter((c) => c.colKey === 'operation' || !hiddenCols.value.includes(String(c.colKey)));
 });
 const treeData = computed(() => buildTree(res.rows.value));
 const dialogVisible = ref(false);
@@ -388,11 +524,124 @@ watch(
 // ============================================================================
 // 工具栏（内联，对应魔方 MVC 的 _List_Toolbar.cshtml 分部视图）
 // 按钮显隐由 GetPage.setting 驱动：enableToolbar / enableAdd / isReadOnly / enableSelect。
+// 能力：新增 / 导入 / 导出 / 批量删除 / 删除全部（传输层见 api/entityTransfer.ts，
+// 端点集中在 TRANSFER_ENDPOINTS 一处，端点漂移只改那里）。
 // ============================================================================
+const importing = ref(false);
+const exporting = ref(false);
+const deletingAll = ref(false);
+const importInput = ref<HTMLInputElement | null>(null);
+
+const canImport = computed(() => !readOnly.value && setting.value.enableImport !== false);
+const canExport = computed(() => setting.value.enableExport !== false);
+const canDeleteAll = computed(() => canDelete.value && setting.value.enableDeleteAll !== false);
+const exportOptions = EXPORT_FORMATS.map((f) => ({ content: f.label, value: f.value }));
+
+/**
+ * 已应用到列表的查询参数（**导出/删除全部必须用这份**，而不是输入框里的草稿）：
+ * 用户改了条件没点查询时，屏幕上看到的是旧结果，导出/删除也必须与屏幕一致。
+ */
+const appliedParams = ref<Record<string, unknown>>({});
+/** 是否真的带了业务筛选条件（分页/排序不算），决定「删除全部」是否可点 */
+const hasAppliedQuery = computed(() =>
+  Object.keys(appliedParams.value).some(
+    (k) => !['sort', 'desc', 'page', 'pageSize', 'PageIndex', 'PageSize'].includes(k),
+  ),
+);
+
+function onPickImport() {
+  importInput.value?.click();
+}
+
+/** 导入：交给后端识别格式，前端只展示「成功/失败行 + 逐行错误」 */
+async function onImportChange(e: Event) {
+  const el = e.target as HTMLInputElement;
+  const file = el.files?.[0];
+  // 选同一文件第二次不触发 change → 每次都清空，避免「点了没反应」
+  el.value = '';
+  if (!file) return;
+  importing.value = true;
+  try {
+    const r = await importEntityFile(props.area, props.controller, file);
+    if (r.failed > 0) MessagePlugin.warning(r.message);
+    else MessagePlugin.success(r.message);
+    // 逐行错误：只给前 5 条（全量在控制台，避免弹窗刷屏）
+    if (r.errors.length) {
+      console.warn('[import] 失败行：', r.errors);
+      MessagePlugin.info(`有 ${r.errors.length} 行失败，明细见控制台`);
+    }
+    reloadAfterMutation();
+  } catch (err: any) {
+    // 端点缺失 / 后端拒绝都在这里显式呈现（entityTransfer 已拼好可读文案）
+    MessagePlugin.error(err?.message ?? '导入失败');
+  } finally {
+    importing.value = false;
+  }
+}
+
+/** 导出：格式由下拉决定；端点不支持时提示到「技术细节」可查的具体路径 */
+async function onExportPick(option: { value?: string | number | Record<string, any> }) {
+  const format = String(option.value ?? 'xlsx') as ExportFormat;
+  exporting.value = true;
+  try {
+    const r = await downloadExport(props.area, props.controller, format, appliedParams.value);
+    MessagePlugin.success(r.message);
+  } catch (err: any) {
+    MessagePlugin.error(err?.message ?? '导出失败');
+  } finally {
+    exporting.value = false;
+  }
+}
+
+/** 删除全部：二次确认 + 明确写清「按当前条件」而非清空整表 */
+async function onDeleteAll() {
+  if (!hasAppliedQuery.value) {
+    MessagePlugin.warning('请先设置筛选条件；清空整表属开发模式动作（C-09）。');
+    return;
+  }
+  const confirmed = await new Promise<boolean>((resolve) => {
+    const dlg = DialogPlugin.confirm({
+      header: '删除全部匹配记录',
+      body: '将删除当前查询条件匹配的全部记录，且不可撤销。确认继续？',
+      theme: 'danger',
+      confirmBtn: '确认删除',
+      onConfirm: () => {
+        dlg.hide();
+        resolve(true);
+      },
+      onClose: () => {
+        dlg.hide();
+        resolve(false);
+      },
+    });
+  });
+  if (!confirmed) return;
+  deletingAll.value = true;
+  try {
+    const r = await deleteAllByQuery(props.area, props.controller, appliedParams.value);
+    MessagePlugin.success(r.message);
+    selectedKeys.value = [];
+    reloadAfterMutation();
+  } catch (err: any) {
+    MessagePlugin.error(err?.message ?? '删除失败');
+  } finally {
+    deletingAll.value = false;
+  }
+}
+
+/**
+ * 工具栏整体显隐：任何一枚按钮可用即显示。
+ * 注意历史上这里只判「新增」→ 只读实体（如日志、报表）连导出按钮都不出现，
+ * 而只读实体恰恰最需要导出。
+ */
 const toolbarVisible = computed(
   () =>
     setting.value.enableToolbar !== false &&
-    (canAdd.value || (showSelect.value && canDelete.value && selectedKeys.value.length > 0)),
+    (canAdd.value ||
+      canImport.value ||
+      canExport.value ||
+      canDeleteAll.value ||
+      (showSelect.value && canDelete.value && selectedKeys.value.length > 0)),
 );
 
 // ============================================================================
@@ -511,6 +760,8 @@ function onSearchReset() {
 }
 
 function onSearch(params: Record<string, unknown> = {}) {
+  // 记下「已生效」的条件：导出/删除全部都按这份走，保证「屏幕上看到什么 = 导出/删除什么」
+  appliedParams.value = { ...params };
   // 树形列表：搜索同样基于完整数据集（loadAll）再重建树；非树形走常规分页
   if (isTree.value) res.loadAll(params);
   else {
@@ -656,6 +907,39 @@ defineExpose({ res, columns, isTree, listComponent });
 /* ---- 搜索栏 / 工具栏（内联，原 ListSearchBar / ListToolbar）---- */
 .cube-search-bar { margin-bottom: 12px; }
 .cube-list-toolbar { margin-bottom: 12px; }
+/* 导入用的原生 file input：只作为触发器（浏览器不允许脚本直接弹选择框），
+   用 display:none 而非 visibility:hidden，避免它参与 t-space 的布局占位。 */
+.hidden-input { display: none; }
+
+/* ---- 列设置面板（C-04）---- */
+.col-setting { width: 220px; padding: 4px 2px; }
+.col-setting-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--td-component-stroke);
+  font-size: 13px;
+}
+.col-setting-list {
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.col-setting-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+  cursor: pointer;
+}
+.col-setting-item:hover { background: var(--td-bg-color-container-hover); }
 
 /* ---- 底部（内联，原 ListFooter）---- */
 .cube-list-footer {

@@ -1,8 +1,15 @@
 <template>
   <!-- 侧边布局：垂直菜单（支持折叠） -->
-  <t-menu
-    v-if="orientation === 'vertical'"
-    :value="active"
+  <div v-if="orientation === 'vertical'" class="cube-menu-wrap">
+    <!-- 菜单搜索（B-06）：折叠态不显示（宽度只有 64px，输入框没有意义）。
+         判据用 `searchable !== false`：不传即开启（多数侧栏都需要），要关才显式传 false。 -->
+    <div v-if="searchable !== false && !collapsed" class="menu-search">
+      <t-input v-model="keyword" size="small" clearable placeholder="搜索菜单">
+        <template #prefix-icon><t-icon name="search" /></template>
+      </t-input>
+    </div>
+    <t-menu
+      :value="active"
     :expanded="expanded"
     :expand-mutex="true"
     :collapsed="collapsed"
@@ -11,7 +18,7 @@
     @change="onChange"
     @expand="onExpand"
   >
-    <template v-for="(node, i) in menus" :key="nodeKey(node, i)">
+    <template v-for="(node, i) in visibleMenus" :key="nodeKey(node, i)">
       <!-- 含子节点的菜单：渲染为可展开菜单组（标题=分组名，带图标） -->
       <t-submenu
         v-if="hasChildren(node)"
@@ -43,6 +50,7 @@
       </t-menu-item>
     </template>
   </t-menu>
+  </div>
 
   <!-- 顶部布局：横向菜单（HeadMenu，子菜单以弹层呈现） -->
   <t-head-menu
@@ -61,7 +69,7 @@
     <template #operations>
       <slot name="operations" />
     </template>
-    <template v-for="(node, i) in menus" :key="nodeKey(node, i)">
+    <template v-for="(node, i) in visibleMenus" :key="nodeKey(node, i)">
       <t-submenu
         v-if="hasChildren(node)"
         :value="pathOf(node, i)"
@@ -115,6 +123,8 @@ const props = defineProps<{
   orientation?: 'vertical' | 'horizontal';
   theme?: 'light' | 'dark';
   collapsed?: boolean;
+  /** 是否显示菜单搜索框（B-06）。默认开启；顶栏布局下不渲染（空间不够且菜单本就平铺一层） */
+  searchable?: boolean;
 }>();
 
 /**
@@ -128,6 +138,45 @@ const themeClass = computed(() => (props.theme === 'dark' ? 'cube-menu--dark' : 
 const menus = ref<any[]>([]);
 const active = ref('');
 const expanded = ref<string[]>([]);
+
+/* ---------- 菜单搜索（B-06） ----------
+ * 匹配范围：显示名 / url 末段 / 后端下发的拼音字段。
+ * ⚠️ 全拼与首字母**必须由后端下发**（菜单表常有 PinYin / Initials 列）：前端内置拼音字典要背上
+ *    几十 KB 且错读多音字，属典型「用错地方的重实现」。取不到拼音字段时退化为名称子串匹配，
+ *    中文首字母搜索不可用——这一点在能力基线 §3.2 里写明，不要假装已支持。
+ */
+const keyword = ref('');
+const PINYIN_KEYS = ['pinYin', 'pinyin', 'PinYin', 'PY', 'py', 'initials', 'Initials', 'spell', 'Spell'];
+
+/** 单节点是否命中：名称 / url / 拼音 / 首字母 */
+function hitSelf(n: any, kw: string): boolean {
+  const hay = [labelOf(n), urlOf(n), ...PINYIN_KEYS.map((k) => n?.[k] ?? '')]
+    .map((v) => String(v ?? '').toLowerCase())
+    .join(' ');
+  return hay.includes(kw);
+}
+
+/**
+ * 过滤菜单树：命中节点保留；未命中但**后代有命中**的父节点也保留（否则子项无法被看到）。
+ * 返回浅拷贝，避免过滤改动原树（原树还要供 syncActiveByRoute 使用）。
+ */
+function filterTree(nodes: any[], kw: string): any[] {
+  const out: any[] = [];
+  for (const n of nodes) {
+    const kids = childrenOf(n);
+    const keptKids = kids.length ? filterTree(kids, kw) : [];
+    if (hitSelf(n, kw) || keptKids.length) {
+      out.push(kids.length ? withChildren(n, keptKids) : n);
+    }
+  }
+  return out;
+}
+
+const visibleMenus = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  if (!kw) return menus.value;
+  return filterTree(menus.value, kw);
+});
 
 /* ---------- 字段兼容（真实后端与 Mock 字段名可能不同） ----------
  * NewLife 魔方菜单树常见 PascalCase：Name / Url / Childs / Icon
@@ -307,6 +356,18 @@ function onExpand(vals: MenuValue[]) {
 </script>
 
 <style scoped>
+/* 侧栏容器：搜索框 + 菜单纵向排列。
+   高度必须撑满（菜单自身 height:100% 依赖父级有确定高度），故用 flex 列 + min-height:0。 */
+.cube-menu-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.menu-search {
+  padding: 8px 10px 4px;
+  flex: 0 0 auto;
+}
 .cube-menu {
   height: 100%;
   border-right: none;
