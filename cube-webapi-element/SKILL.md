@@ -1,7 +1,7 @@
 ---
 name: cube-webapi-element
 agent_created: true
-description: "为 NewLife.Cube 魔方 WebApi 后端生成 Vue 3 + Vite + Element Plus 前端。先从官方脚手架（create-vue）初始化工程，再按设计令牌并入可复用资产；核心是「组件化 + 模板继承」：一个 ListPage/FormDialog/DetailDrawer 基类 + 字段渲染器，让每个实体的增删改查从 GetPage 元数据自动生成，新增实体不写页面。含字段映射双模式（列表显名 / 表单下拉）、ParentID 树形表格与树形下拉、X-Tenant 多租户、GetMenuTree 动态菜单与同层互斥展开、GetPage.setting 按钮权限、政务蓝设计令牌与明暗双主题、vite 代理与 /api 前缀族、生产构建与子路径部署。触发词：搭魔方 WebApi 前端、Element Plus 前端、vue3 vite element-plus、生成实体管理页面、新增实体页面、对接 GetFields/GetPage、字段映射、外键下拉、枚举下拉、树形表格、树形下拉、动态菜单、GetMenuTree、同层互斥、手风琴菜单、按钮权限、多租户前端、X-Tenant、暗色主题、品牌色换肤、设计令牌、组件化、模板继承、配置式列表页、create-vue 初始化、脚手架、vite 代理、/api 前缀、405 修改删除、多选崩溃、菜单空白、登录 404、角色权限设置、RoleMenuEditor、权限矩阵、授权列、四列授权表格、permission 明文框、只读全部两档、生产部署子路径。"
+description: "为 NewLife.Cube 魔方 WebApi 后端生成 Vue 3 + Vite + Element Plus 前端。先从官方脚手架（create-vue）初始化工程，再按设计令牌并入可复用资产；核心是「组件化 + 模板继承」：一个 ListPage/FormDialog/DetailDrawer 基类 + 字段渲染器，让每个实体的增删改查从 GetPage 元数据自动生成，新增实体不写页面。含字段映射双模式（列表显名 / 表单下拉）、ParentID 树形表格与树形下拉、X-Tenant 多租户、GetMenuTree 动态菜单与同层互斥展开、GetPage.setting 按钮权限、政务蓝设计令牌与明暗双主题、vite 代理与 /api 前缀族、生产构建与子路径部署。触发词：搭魔方 WebApi 前端、Element Plus 前端、vue3 vite element-plus、生成实体管理页面、新增实体页面、对接 GetFields/GetPage、字段映射、外键下拉、枚举下拉、树形表格、树形下拉、动态菜单、GetMenuTree、同层互斥、手风琴菜单、按钮权限、多租户前端、X-Tenant、暗色主题、品牌色换肤、设计令牌、组件化、模板继承、配置式列表页、create-vue 初始化、脚手架、vite 代理、/api 前缀、405 修改删除、多选崩溃、菜单空白、登录 404、角色权限设置、RoleMenuEditor、权限矩阵、授权列、四列授权表格、permission 明文框、只读全部两档、生产部署子路径、皮肤功能清单、皮肤能力基线、P0 全绿验收、P0/P1/P2/CFG 分级、功能覆盖矩阵、缺失能力评估、多标签页、菜单搜索、消息中心、通知铃铛、列设置、统计行、导入导出、403/404 错误页、个人中心、安全中心、注册页、找回密码、账号激活、MFA 二次验证、SSO 单点登录、AI 助手浮窗、多语言切换。"
 ---
 
 # cube-webapi-element —— 魔方 WebApi 的 Vue 3 + Element Plus 前端
@@ -21,6 +21,7 @@ description: "为 NewLife.Cube 魔方 WebApi 后端生成 Vue 3 + Vite + Element
 | 三种落地方式、薄页面、父子表、扩控件 | `references/page-composition.md` |
 | 角色授权表格（Role `permission` 四列授权、0 掩码约束） | `references/permission-editor-integration.md` |
 | 症状 → 根因 → 修法（25 组） | `references/troubleshooting.md` |
+| **皮肤能力基线（60 条 P0/P1/P2/CFG 覆盖矩阵 + 缺口）** | `references/capability-baseline.md` |
 | 可拷贝代码 | `assets/core/**`（映射见 `assets/README.md`） |
 | 工程闸门 | `scripts/check-project.mjs` |
 | 后端契约权威（控制器/权限/JWT/部署） | `cube-webapi-backend` 技能 |
@@ -213,6 +214,20 @@ GET /api/{area}/{controller}/GetPage
 **违反判定**：主色三处不同源 / `theme-dark.css` 未引入 / `setting.load()` 未调用 / `SettingPanel` 未挂载 → 不合格。
 
 ---
+
+## 铁律 E0：能力基线 P0 全绿才算可交付（不可违反）
+
+完整 60 条（A 登录账号 / B 壳层导航 / C 列表 / D 表单详情 / E 工作台 / F 通知 / G 个人中心 / H 系统特殊页 / I AI / J 体验安全，P0 21 + P1 22 + P2 10 + CFG 7）见 **`references/capability-baseline.md`**——逐条给出「本技能落点文件」与现状（✅ 已落地 / 🧩 需接线 / ⬜ 缺口）。
+
+本技能现状：✅ 15 ／ 🧩 14 ／ ⬜ 31。**P0 21 条里 ✅ 12、🧩 4、⬜ 5**：
+
+- ⬜ **阻塞交付的五条**：`A-02` 注册页、`B-08` 403/404 与加载页、`C-07` 导入、`C-08` 批量删除/删除全部、`D-06` 单对象配置页。
+  **未补齐不得声称 P0 全绿**；补法见基线文档 §3.1。
+- 🧩 **必须接线才成立的四条**：`A-01` 通道矩阵与验证码、`B-03` 个人中心入口、`C-05` 导入/图表/高级、`C-06` 导出多格式（当前只 `csv`）。
+- **CFG 族几乎全缺**（A-03~A-07、G-03）：接到按配置型项目前先评估工作量，或改走 `cube-webapi-tdesign`。
+- **一条易漏前置**：`EntityView` 不自动读 `specialControllers` 表，未接线时非实体控制器会掉进 `ListPage` → **白屏但不报错**（`page-composition.md` §2.3、基线文档 §3.3）。
+
+**⬜ 缺口（勿对外宣称已支持）**：A-02~A-07、B-05 多标签、B-06 菜单搜索、B-10、C-04 列设置、C-07 导入、C-08 批量、C-09、C-11 统计行、C-12 图表、D-06、E-02、F-01~F-04、G-01~G-03、H-04、H-05、H-06、I-01、J-01、J-04。
 
 ## 三条主线（唯一工作流）
 

@@ -1,7 +1,7 @@
 ---
 name: cube-webapi-tdesign
 agent_created: true
-description: "为 NewLife.Cube 魔方 WebApi 后端生成 TDesign Vue Next 前端。基于 GetFields/GetPage 字段元数据驱动，列表/表单/详情页近零代码生成。核心两条规则：(1) 字段映射——列表页 xxxID 显示映射后的名称（不显示原始ID），表单页同字段渲染为映射源下拉（map/dataSource/关联实体）；(2) 组件选型——按后端字段自动选组件，如 ParentID 自动用树形表格+树形下拉。另含 X-Tenant-Id 多租户、GetPage.setting 按钮权限显隐、GetMenuTree 菜单树与 search 搜索栏。触发词：搭魔方 WebApi 前端、生成实体管理页面、对接 GetFields/GetPage、树形表格、字段映射、多租户前端、生成部署包、生产部署包、前端构建同步、vite base 路径、dist 同步 publish、生产上线构建、npm run build、新增实体验收、实体验收、枚举 LOV 值集（SetLov）、枚举下拉、外键下拉、角色权限设置、权限矩阵、RoleMenuEditor 接入、Permission 勾选、自定义权限位、按钮权限位显隐、整块渲染、四列授权表格、授权列、只读全部两档、0 掩码段不落库、菜单同层互斥展开、手风琴菜单、expand-mutex、同级菜单只展开一个、登录页文案、登录页不预填账号密码、登录页不选租户、登录页无租户输入框、注册页不选租户、注册页无租户输入框、认证页去掉租户编码、租户由登录响应头下发。tdesign-starter 初始化项目、td-starter init、tdesign-starter-cli、npx tdesign-starter-cli init、脚手架初始化前端工程、必须使用 tdesign-starter、工程资产对齐 CLI 基线、check-starter-align、td-starter 产物形态、骨架文件缺失、CLI prepare 脚本报错、npm install 失败 is-ci husky、AI 助手浮窗、框架内置 AI、AiChat、GetAiConfig、AISwitch、打字机效果、run_js、OperationResult。"
+description: "为 NewLife.Cube 魔方 WebApi 后端生成 TDesign Vue Next 前端。基于 GetFields/GetPage 字段元数据驱动，列表/表单/详情页近零代码生成。核心两条规则：(1) 字段映射——列表页 xxxID 显示映射后的名称（不显示原始ID），表单页同字段渲染为映射源下拉（map/dataSource/关联实体）；(2) 组件选型——按后端字段自动选组件，如 ParentID 自动用树形表格+树形下拉。另含 X-Tenant-Id 多租户、GetPage.setting 按钮权限显隐、GetMenuTree 菜单树与 search 搜索栏。触发词：搭魔方 WebApi 前端、生成实体管理页面、对接 GetFields/GetPage、树形表格、字段映射、多租户前端、生成部署包、生产部署包、前端构建同步、vite base 路径、dist 同步 publish、生产上线构建、npm run build、新增实体验收、实体验收、枚举 LOV 值集（SetLov）、枚举下拉、外键下拉、角色权限设置、权限矩阵、RoleMenuEditor 接入、Permission 勾选、自定义权限位、按钮权限位显隐、整块渲染、四列授权表格、授权列、只读全部两档、0 掩码段不落库、菜单同层互斥展开、手风琴菜单、expand-mutex、同级菜单只展开一个、登录页文案、登录页不预填账号密码、登录页不选租户、登录页无租户输入框、注册页不选租户、注册页无租户输入框、认证页去掉租户编码、租户由登录响应头下发。tdesign-starter 初始化项目、td-starter init、tdesign-starter-cli、npx tdesign-starter-cli init、脚手架初始化前端工程、必须使用 tdesign-starter、工程资产对齐 CLI 基线、check-starter-align、td-starter 产物形态、骨架文件缺失、CLI prepare 脚本报错、npm install 失败 is-ci husky、AI 助手浮窗、框架内置 AI、AiChat、GetAiConfig、AISwitch、打字机效果、run_js、OperationResult、皮肤功能清单、皮肤能力基线、P0 全绿验收、P0/P1/P2/CFG 分级、多标签页、标签页恢复、菜单搜索、拼音首字母搜索、消息中心、通知铃铛未读数、列设置、统计行、导入导出（Excel/Csv/Json/Xml/Zip）、清空表备份恢复、SSE 实时流、403/404 错误页、多语言切换。"
 ---
 
 # cube-webapi-tdesign —— 魔方 WebApi 的 TDesign Vue Next 前端
@@ -25,6 +25,7 @@ description: "为 NewLife.Cube 魔方 WebApi 后端生成 TDesign Vue Next 前�
 | 生产级编排层脚手架（**唯一真相源**；历史在完整依赖环境下 `vue-tsc`+`vite build`+CDP 实测 0 错误，**复现须先 `npm install`**） | `references/scaffold/` |
 | 全量可拷贝代码模板 | `assets/*`（组件 `.vue` + `api/*.ts`） |
 | 新增实体验收清单 | 本文件 §4.21（枚举 LOV / 外键渲染人工核查） |
+| **皮肤能力基线（60 条 P0/P1/P2/CFG 覆盖矩阵 + 缺口）** | `references/capability-baseline.md` |
 | 资产体检（死文件/悬空引用/副本漂移） | `references/scripts/scan-assets-dead.mjs` + `scan-assets-refs.mjs`（见目录 README） |
 | LovListField CDP 端到端验收（3 套 53 项） | `references/scripts/lov/`（`lov_cdp.mjs` 27 / `lov_form_cdp.mjs` 15 / `lov_display_cdp.mjs` 11，含 README） |
 | 后端控制器/权限/JWT/部署 | `cube-webapi-backend` skill |
@@ -176,6 +177,16 @@ description: "为 NewLife.Cube 魔方 WebApi 后端生成 TDesign Vue Next 前�
 
 **判定依据**：`GetMenuTree` 下发的父子结构、`mapField` 中的 `ParentID` 关联、或字段命名 `*Line`/`*Item`/`*Detail` 约定。凡 `*Line` 实体一律视为子表，不单独建菜单与列表页。
 **与 §4.7 树形表格的区别**：本铁律针对**两个实体**的一对多关系；单实体 `ParentID` 自引用的树形（如 Department/Menu）仍走 §4.7 的 treeTable，二者不可混淆。
+
+## 铁律：能力基线 P0 全绿才算可交付（不可违反）
+
+完整 60 条（A 登录账号 / B 壳层导航 / C 列表 / D 表单详情 / E 工作台 / F 通知 / G 个人中心 / H 系统特殊页 / I AI / J 体验安全，P0 21 + P1 22 + P2 10 + CFG 7）见 **`references/capability-baseline.md`**——那里逐条给出「本技能落点文件」与现状（✅ 已落地 / 🧩 需接线 / ⬜ 缺口）。本节只放三条硬门：
+
+- **P0 一票否决**：`A-01 A-02 A-08 B-01 B-02 B-03 B-08 C-01 C-02 C-03 C-05 C-06 C-07 C-08 C-10 D-01 D-02 D-04 D-06 J-03 J-05` 共 21 条，缺一条即「皮肤不可用」，**不得声称已交付**。
+- **CFG 随后端开关升级为 P0**：`LoginConfig.*`、`enableTenant`、`EnableFileManager`、`Site.features.ai.enabled` 打开的项，缺页面即 P0 缺陷；关闭时**不渲染**（不是禁用），否则会做出「点了必报错」的按钮。
+- **本技能当前薄弱 P0 = B-08 / C-05 / C-06 / C-07 / C-08**：工具栏只内置「新增/批量删除」，导入导出必须经 `ListPage` 的 `#toolbar-extra` 接线并实测端点（旧 `ExportFile`/`ImportFile` 在 WebApi 版不可假设，以 `GET /Cube/Apis` 为准）；403/404 路由需自建。
+
+**⬜ 缺口（本技能尚未覆盖，勿对外宣称）**：B-05 多标签、B-06 菜单搜索、B-10 手机深度适配、F-01 铃铛、F-02 消息中心、F-03 SSE 实时流、F-04 移动端设备、J-04 XSS/上传限制。补齐指引见基线文档 §3。
 
 ## 三条主线（唯一工作流：先读本节，再看细节）
 
