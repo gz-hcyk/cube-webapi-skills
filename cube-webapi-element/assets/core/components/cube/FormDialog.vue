@@ -186,7 +186,16 @@ function propForFieldError(field: string): string {
 }
 
 function isFullWidth(it: FormItemSpec): boolean {
-  return it.control === 'textarea' || it.control === 'rich-text' || it.control === 'upload' || it.control === 'daterange';
+  return (
+    it.control === 'textarea' ||
+    it.control === 'rich-text' ||
+    it.control === 'markdown' ||
+    it.control === 'json' ||
+    it.control === 'upload' ||
+    it.control === 'image' ||
+    it.control === 'file' ||
+    it.control === 'daterange'
+  );
 }
 
 /** 各控件的"空值"：多选必须 []，数字/下拉用 undefined 才能露出 placeholder */

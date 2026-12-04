@@ -34,7 +34,7 @@
 
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
-| A-01 | 登录页按 `LoginConfig.login.*` 渲染通道；错误/限流/验证码提示 | P0 | `views/LoginView.vue`（密码登录已通） | 🧩 缺 `LoginConfig` 通道矩阵、验证码、Challenge 加密 |
+| A-01 | 登录页按 `LoginConfig.login.*` 渲染通道；错误/限流/验证码提示 | P0 | `LoginView`（通道切换 + 图片验证码 + `api/crypto.ts` RSA-OAEP Challenge 加密 + mfa_required 识别） | ✅ |
 | A-02 | 注册页 | P0 | `views/RegisterView.vue`（register.* 通道矩阵 + 验证码 + 倒计时 + 待激活分流） | ✅ |
 | A-03 | 找回密码（两步重置） | CFG | 无 | ⬜ |
 | A-04 | 激活 / 重发 | CFG | 无 | ⬜ |
@@ -49,7 +49,7 @@
 |---|---|:--:|---|:--:|
 | B-01 | 布局 + 多级菜单 + 侧栏折叠 | P0 | `layouts/BasicLayout.vue` + `components/cube/MenuItems.vue` | ✅ |
 | B-02 | 菜单权限过滤 / `visible` / `newWindow` / 图标 / 高亮 / 面包屑 | P0 | `utils/menu.ts`（`menuPath`/`resolveIcon`/最长前缀）+ `BasicLayout` breadcrumb | ✅ |
-| B-03 | 用户信息区：头像/昵称/角色/个人中心/安全中心/退出 | P0 | `BasicLayout` 用户下拉（仅头像 + 退出） | 🧩 缺角色展示与个人中心入口 |
+| B-03 | 用户信息区：头像/昵称/角色/个人中心/安全中心/退出 | P0 | `BasicLayout` 用户下拉（仅头像 + 退出） | 🧩 缺角色展示与个人中心入口（随 G-01 批次四补） |
 | B-04 | 租户切换器 | CFG | `api/token.ts` `getTenantCode()` + 顶栏只读标签 | 🧩 无切换器组件 |
 | B-05 | 多标签 | P1 | 无 | ⬜ |
 | B-06 | 菜单搜索（名称/拼音/首字母） | P1 | 无 | ⬜ |
@@ -66,8 +66,8 @@
 | C-02 | 搜索区：模糊/布尔/枚举/数据源/日期区间/数值区间/地区/LOV | P0 | `ListPage` 搜索栏 + `buildFormItems`（须传 `lookups`） | ✅ |
 | C-03 | 表格列：全 ItemType + 超链接/虚拟列/颜色；列宽/对齐/横滚 | P0 | `buildColumns(list)` + `fieldRender.ts` | ✅ |
 | C-04 | 列设置：显隐/顺序/持久化/固定列 | P1 | 无 | ⬜ |
-| C-05 | 工具栏：添加/导入/导出/刷新/图表/高级；按权限显隐 | P0 | `ListPage` 工具栏（新增/刷新/导出） | 🧩 缺导入/图表/高级 |
-| C-06 | 导出 Excel/Csv/Json/Xml/Zip；文件流；失败提示 | P0 | `resource.exportFile('csv', params)` | 🧩 仅 csv |
+| C-05 | 工具栏：添加/导入/导出/刷新/图表/高级；按权限显隐 | P0 | `ListPage` 工具栏（新增/刷新/导出 5 格式/导入/删除全部） | 🧩 缺图表/高级入口（随 C-04/C-12 批次六补） |
+| C-06 | 导出 Excel/Csv/Json/Xml/Zip；文件流；失败提示 | P0 | `api/entityTransfer.ts` downloadExport（5 格式 dropdown；文件名 RFC5987；JSON 错误体识别；404/405 显式指引） | ✅ |
 | C-07 | 导入：一个入口自动识别 4 格式；成功/失败行；Zip 必测 | P0 | `ListPage` 导入按钮 + `api/entityTransfer.ts` importEntityFile（multipart，结果对话框含逐行错误） | ✅ |
 | C-08 | 删除选中 + 删除全部（按当前查询条件） | P0 | `ListPage` 选择列（跨页保留）+ 批量条 + deleteAllByQuery（无生效条件禁用，确认框展示条件人话） | ✅ |
 | C-09 | 清空表/备份/恢复（开发模式 + 系统管理员） | P2 | 无 | ⬜ |
@@ -82,9 +82,9 @@
 |---|---|:--:|---|:--:|
 | D-01 | 表单框架：按 `category` 分组；只读/详情分流 | P0 | `FormDialog.vue`（`buildFormItems` + 分组）+ `DetailDrawer.vue` | ✅ |
 | D-02 | 基础控件：文本/大文本/布尔/数字/日期/下拉/多选/密码 | P0 | `FieldControl.vue` + `selectFormControl()` | ✅ |
-| D-03 | 完整 ItemType：LOV/地区/时长/文件/图片/富文本/MD/Json/颜色/图标/Map | P1 | `fieldRender.ts` 覆盖常见类型 | 🧩 富文本/MD/Json 编辑器与图标/颜色选择器缺 |
+| D-03 | 完整 ItemType：LOV/地区/时长/文件/图片/富文本/MD/Json/颜色/图标/Map | P1 | `RichTextEditor`/`MarkdownEditor`/`JsonEditor`/`IconPicker` + el-color-picker + image/file 预览 + email/tel/url（Map 并入 Json 编辑）；列表列同步支持 | 🧩 LOV 弹窗表格/地区/时长待批次六 |
 | D-04 | 必填/`fieldErrors`/只读/说明/保存反馈/未保存确认 | P0 | `buildFormRules` + E2 必填判定 | ✅ |
-| D-05 | 附件上传/预览/下载；文件字段回填 | P1 | `FormDialog` 上传分支 | 🧩 需按后端上传端点核对回填 |
+| D-05 | 附件上传/预览/下载；文件字段回填 | P1 | `FieldControl` image（el-image 预览）/file（下载链接）分支；回填兼容 filePath/url/path | ✅ |
 | D-06 | 单对象配置页 | P0 | `components/cube/ConfigView.vue`（GetFields 元数据优先 + 整对象回传防 null 清空）+ `views/special/ConfigHost.vue` | ✅ |
 
 ### 1.5 E 工作台
@@ -132,10 +132,10 @@
 | J-01 | 全量文案走词表即时切换；元数据本地化；RTL | P1 | 无 | ⬜ |
 | J-02 | 加载/空/错/重试、操作反馈、危险确认、权限按钮显隐 | P1 | §5.7 权限表 + `ElMessage`/`ElMessageBox` + 三态提示 | 🧩 缺统一重试与危险确认文案规范 |
 | J-03 | 401/403/429；令牌只走 `Authorization` | P0 | `api/http.ts` 拦截 + `api/token.ts` | ✅ |
-| J-04 | XSS 清理；上传类型/大小提示 | P1 | 无 | ⬜ |
+| J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts`（零依赖白名单清理 + renderSafeMarkdown）已落地，编辑器/通知接线中 | 🧩 |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 21 ／ 🧩 14 ／ ⬜ 25。（批次二后：A-02/B-08/C-07/C-08/D-06/H-07 → ✅，A-06 → 🧩）
+**现状汇总（60 条）**：✅ 25 ／ 🧩 13 ／ ⬜ 22。（批次三后：A-01/C-06/D-05 → ✅，J-04 → 🧩）
 
 ## 2. P0 门槛（21 条，本技能现状）
 

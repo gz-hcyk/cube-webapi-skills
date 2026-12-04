@@ -11,6 +11,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { getRaw, postRaw } from '@/api/http';
+import { encryptPassword } from '@/api/crypto';
 import {
   clearTenant,
   clearTokens,
@@ -71,6 +72,13 @@ export interface LoginConfig {
   [key: string]: unknown;
 }
 
+export interface LoginOutcome {
+  ok: boolean;
+  /** code=0 但无令牌、message 以 mfa_required: 开头（A-05 二次验证的触发形态） */
+  mfaRequired?: boolean;
+  mfaToken?: string;
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(getToken());
   const username = ref(getUsernameFromToken());
@@ -106,6 +114,94 @@ export const useAuthStore = defineStore('auth', () => {
     const cfg: LoginConfig = { ...(d as LoginConfig) };
     if (!cfg.oAuth && d.oauth) cfg.oAuth = d.oauth as OAuthProvider[];
     return cfg;
+  }
+
+  /**
+   * 获取 Challenge 公钥（每次登录都重新获取新鲜公钥，禁止缓存复用）。
+   * security.challengeRequired=true 时登录前请求：密码用 RSA-OAEP/SHA-256 加密后提交，
+   * 挑战失败降级明文（challengeId 留空，由后端裁决是否放行）。
+   */
+  async function getChallenge(): Promise<{ challengeId: string; publicKey: string } | null> {
+    const r = await getRaw<{ challengeId: string; publicKey: string }>('/Auth/Challenge');
+    return (r.data as any) ?? null;
+  }
+
+  /**
+   * 密码登录（A-01 主通道）。
+   * captcha：login.captcha=true 时必带；challengeRequired：来自 LoginConfig.security.challengeRequired，
+   * **严格以后端配置为准**（true 才请求 /Auth/Challenge，false/缺省直接明文，不发起多余请求）。
+   * 返回 mfaRequired=true 时进入二步验证流程（A-05，不写令牌）。
+   */
+  async function loginWithPassword(
+    userName: string,
+    password: string,
+    captcha?: { captchaId: string; captchaCode: string },
+    challengeRequired = false,
+    remember = true,
+  ): Promise<LoginOutcome> {
+    const payload: Record<string, unknown> = {
+      username: userName,
+      password,
+      // 枚举整数（后端无 JsonStringEnumConverter，传字符串会 400）
+      category: AuthCategory.Password,
+      remember,
+      challengeId: '',
+      captchaId: captcha?.captchaId || '',
+      captchaCode: captcha?.captchaCode || '',
+    };
+    if (challengeRequired) {
+      try {
+        const cr = await getChallenge();
+        if (cr?.publicKey) {
+          const enc = await encryptPassword(password, cr.publicKey);
+          if (enc) {
+            payload.password = enc;
+            payload.challengeId = cr.challengeId;
+          }
+        }
+      } catch {
+        /* 降级明文（challengeId 留空） */
+      }
+    }
+    const res = await postRaw<any>('/Auth/Login', payload);
+    const d = normToken(res?.data);
+    const code = typeof res?.code === 'number' ? res.code : d.accessToken ? 0 : res?.code;
+    // MFA 触发形态：code=0、无 accessToken、message 以 mfa_required: 开头
+    const msg = String(res?.message ?? '');
+    if (code === 0 && !d.accessToken && msg.startsWith('mfa_required:')) {
+      return { ok: false, mfaRequired: true, mfaToken: msg.slice('mfa_required:'.length) };
+    }
+    if (!d.accessToken) throw new Error(res?.message || '登录失败，请检查账号密码');
+    setTokens(d.accessToken, d.refreshToken, d.expireIn);
+    token.value = d.accessToken;
+    username.value = getUsernameFromToken() || userName;
+    return { ok: true };
+  }
+
+  /**
+   * 验证码登录（手机/邮箱通道，A-01）。category 取 AuthCategory.Mobile(1) / Mail(2)，
+   * password 字段传验证码（不加密）。
+   */
+  async function loginWithCode(
+    userName: string,
+    code: string,
+    category: AuthCategory.Mobile | AuthCategory.Mail,
+  ): Promise<LoginOutcome> {
+    const r = await postRaw<any>('/Auth/Login', {
+      username: userName,
+      password: code,
+      category,
+      remember: true,
+      challengeId: '',
+      captchaId: '',
+      captchaCode: '',
+    });
+    const d = normToken(r?.data);
+    if (!d.accessToken) throw new Error(r?.message || '登录失败，请检查验证码');
+    setTokens(d.accessToken, d.refreshToken, d.expireIn);
+    token.value = d.accessToken;
+    username.value = getUsernameFromToken() || userName;
+    return { ok: true };
   }
 
   /** 获取图片验证码（login/register.captcha=true 时），返回 captchaId + SVG 文本 */
@@ -186,9 +282,12 @@ export const useAuthStore = defineStore('auth', () => {
     isLoggedIn,
     login,
     getLoginConfig,
+    getChallenge,
     getCaptcha,
     sendCode,
     registerUser,
+    loginWithPassword,
+    loginWithCode,
     loadMenus,
     logout,
   };

@@ -22,14 +22,67 @@
   />
 
   <el-input
-    v-else-if="control === 'textarea' || control === 'rich-text'"
+    v-else-if="control === 'textarea'"
     v-model="value"
     type="textarea"
-    :rows="item.control === 'rich-text' ? 6 : 3"
+    :rows="3"
     :disabled="disabled"
     :maxlength="item.maxlength"
     :placeholder="item.placeholder"
     :show-word-limit="!!item.maxlength"
+  />
+
+  <!-- D-03 编辑器族：零依赖自持实现，展示侧统一 sanitize（utils/sanitize.ts） -->
+  <RichTextEditor
+    v-else-if="control === 'rich-text'"
+    v-model="value"
+    :disabled="disabled"
+    :placeholder="item.placeholder"
+    :height="180"
+  />
+
+  <MarkdownEditor
+    v-else-if="control === 'markdown'"
+    v-model="value"
+    :disabled="disabled"
+    :placeholder="item.placeholder"
+    :height="180"
+  />
+
+  <JsonEditor v-else-if="control === 'json'" v-model="value" :disabled="disabled" :placeholder="item.placeholder" />
+
+  <IconPicker v-else-if="control === 'icon'" v-model="value" :disabled="disabled" :placeholder="item.placeholder" />
+
+  <el-color-picker v-else-if="control === 'color'" v-model="value" :disabled="disabled" show-alpha />
+
+  <el-input
+    v-else-if="control === 'email'"
+    v-model="value"
+    type="email"
+    :disabled="disabled"
+    :maxlength="item.maxlength"
+    :placeholder="item.placeholder"
+    clearable
+  />
+
+  <el-input
+    v-else-if="control === 'tel'"
+    v-model="value"
+    type="tel"
+    :disabled="disabled"
+    :maxlength="item.maxlength"
+    :placeholder="item.placeholder"
+    clearable
+  />
+
+  <el-input
+    v-else-if="control === 'url'"
+    v-model="value"
+    type="url"
+    :disabled="disabled"
+    :maxlength="item.maxlength"
+    :placeholder="item.placeholder"
+    clearable
   />
 
   <el-input-number
@@ -133,8 +186,33 @@
     :disabled="disabled"
   />
 
+  <!-- 图片字段：上传 + 缩略图预览（D-03 itemType=image / D-05 附件回填） -->
+  <div v-else-if="control === 'image'" class="cube-field-image">
+    <el-upload
+      :disabled="disabled"
+      :show-file-list="false"
+      accept="image/*"
+      :http-request="doUpload"
+    >
+      <div class="cube-upload-trigger">
+        <el-icon><Upload /></el-icon>
+        <span>{{ value ? '重新上传' : '上传图片' }}</span>
+      </div>
+    </el-upload>
+    <el-image
+      v-if="value"
+      class="cube-image-preview"
+      :src="serverUrl(String(value))"
+      :preview-src-list="[serverUrl(String(value))]"
+      preview-teleported
+      fit="cover"
+      hide-on-click-modal
+    />
+  </div>
+
+  <!-- 附件字段：上传 + 下载链接（上传类型/大小提示由 el-upload accept 与后端双重限制） -->
   <el-upload
-    v-else-if="control === 'upload'"
+    v-else-if="control === 'file' || control === 'upload'"
     class="cube-field-upload"
     :disabled="disabled"
     :show-file-list="false"
@@ -145,7 +223,7 @@
       <span>{{ value ? '重新上传' : '上传文件' }}</span>
     </div>
     <template v-if="value" #tip>
-      <a :href="String(value)" target="_blank" rel="noopener" class="cube-upload-link">{{ value }}</a>
+      <a :href="serverUrl(String(value))" target="_blank" rel="noopener" class="cube-upload-link">{{ value }}</a>
     </template>
   </el-upload>
 
@@ -157,8 +235,12 @@
 import { computed } from 'vue';
 import { Upload } from '@element-plus/icons-vue';
 import type { UploadRequestOptions } from 'element-plus';
-import { http } from '@/api/http';
+import { http, serverUrl } from '@/api/http';
 import type { FormItemSpec } from '@/api/fieldRender';
+import RichTextEditor from './RichTextEditor.vue';
+import MarkdownEditor from './MarkdownEditor.vue';
+import JsonEditor from './JsonEditor.vue';
+import IconPicker from './IconPicker.vue';
 
 /**
  * 字段控件（模板继承的最小单元）
@@ -246,5 +328,19 @@ async function doUpload(options: UploadRequestOptions) {
 .cube-upload-link {
   font-size: 12px;
   word-break: break-all;
+}
+
+/* D-03 图片字段：上传钮 + 缩略图并排 */
+.cube-field-image {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cube-image-preview {
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--cube-radius-control);
 }
 </style>

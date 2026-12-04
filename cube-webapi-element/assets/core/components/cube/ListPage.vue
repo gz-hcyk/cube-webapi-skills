@@ -59,9 +59,19 @@
           </template>
         </div>
         <div class="cube-toolbar__right">
-          <el-tooltip content="导出当前筛选结果" placement="top">
-            <el-button :icon="Download" text :loading="exporting" @click="onExport">导出</el-button>
-          </el-tooltip>
+          <!-- C-06 导出多格式：Excel/Csv/Json/Xml/Zip；端点与失败指引见 api/entityTransfer.ts -->
+          <el-dropdown v-if="!resource.isTree.value" @command="onExportAs">
+            <el-button :icon="Download" text :loading="exporting">
+              导出<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="f in EXPORT_FORMATS" :key="f.value" :command="f.value">
+                  {{ f.label }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <!-- C-07 导入：一个入口，格式由后端识别（Excel/Csv/Json/Xml/Zip 原文件整份上传） -->
           <el-tooltip v-if="resource.canEdit.value" content="导入 Excel/Csv/Json/Xml/Zip" placement="top">
             <el-button :icon="Upload" text :loading="importing" @click="triggerImport">导入</el-button>
@@ -140,6 +150,35 @@
             >
               {{ row[col.prop] ? '是' : '否' }}
             </el-tag>
+
+            <el-image
+              v-else-if="col.control === 'image' && row[col.prop]"
+              :src="serverUrl(row[col.prop])"
+              :preview-src-list="[serverUrl(row[col.prop])]"
+              preview-teleported
+              fit="cover"
+              hide-on-click-modal
+              class="cube-cell__image"
+            />
+
+            <span v-else-if="col.control === 'color' && row[col.prop]" class="cube-cell__color">
+              <i class="cube-cell__color-dot" :style="{ background: row[col.prop] }" />
+              {{ row[col.prop] }}
+            </span>
+
+            <el-icon v-else-if="col.control === 'icon' && row[col.prop]" :size="18">
+              <component :is="row[col.prop]" />
+            </el-icon>
+
+            <a
+              v-else-if="(col.control === 'file' || col.control === 'upload') && row[col.prop]"
+              :href="serverUrl(row[col.prop])"
+              target="_blank"
+              rel="noopener"
+              @click.stop
+            >
+              查看附件
+            </a>
 
             <span v-else-if="isMulti(col.field)" class="cube-cell__tags">
               <el-tag
@@ -255,11 +294,18 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Delete, Download, Plus, Refresh, RefreshLeft, Search, Upload } from '@element-plus/icons-vue';
+import { ArrowDown, Delete, Download, Plus, Refresh, RefreshLeft, Search, Upload } from '@element-plus/icons-vue';
 import FieldControl from './FieldControl.vue';
 import FormDialog from './FormDialog.vue';
 import DetailDrawer from './DetailDrawer.vue';
-import { deleteAllByQuery, importEntityFile, type ImportOutcome } from '@/api/entityTransfer';
+import {
+  deleteAllByQuery,
+  downloadExport,
+  EXPORT_FORMATS,
+  importEntityFile,
+  type ExportFormat,
+  type ImportOutcome,
+} from '@/api/entityTransfer';
 import { serverUrl } from '@/api/http';
 import { useEntityResource } from '@/api/useEntityResource';
 import {
@@ -419,10 +465,11 @@ async function onDelete(row: Record<string, any>) {
 }
 
 const exporting = ref(false);
-async function onExport() {
+async function onExportAs(format: ExportFormat) {
   exporting.value = true;
   try {
-    await resource.exportFile('csv', currentQueryParams());
+    const result = await downloadExport(resource.area.value, resource.controller.value, format, currentQueryParams());
+    ElMessage.success(result.message);
   } catch (e: any) {
     ElMessage.error(e?.message || '导出失败');
   } finally {

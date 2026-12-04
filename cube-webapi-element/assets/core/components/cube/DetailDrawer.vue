@@ -189,10 +189,11 @@ function isMulti(f: DataField) {
 }
 function isLongText(f: DataField) {
   const c = selectFormControl(f);
-  return c === 'textarea' || c === 'rich-text';
+  return c === 'textarea' || c === 'rich-text' || c === 'markdown' || c === 'json';
 }
 function isUpload(f: DataField) {
-  return selectFormControl(f) === 'upload';
+  const c = selectFormControl(f);
+  return c === 'upload' || c === 'image' || c === 'file';
 }
 function isEmpty(_f: DataField, v: unknown) {
   return isUnsetValue(v);

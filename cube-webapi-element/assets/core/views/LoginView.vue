@@ -8,18 +8,28 @@
       class="login-form"
       @submit.prevent="onSubmit"
     >
+      <!-- A-01 通道切换：LoginConfig 配置了多通道（密码/短信/邮箱）才显示 -->
+      <el-segmented
+        v-if="channels.length > 1"
+        v-model="channel"
+        :options="channelOptions"
+        block
+        class="login-channels"
+      />
+
       <el-form-item label="账号" prop="username">
         <el-input
           v-model="form.username"
           size="large"
-          placeholder="请输入账号"
+          :placeholder="channel === 'Mobile' ? '请输入手机号' : channel === 'Mail' ? '请输入邮箱' : '请输入账号'"
           :prefix-icon="User"
           autocomplete="username"
           clearable
         />
       </el-form-item>
 
-      <el-form-item label="密码" prop="password">
+      <!-- 密码通道 -->
+      <el-form-item v-if="channel === 'Password'" label="密码" prop="password">
         <el-input
           v-model="form.password"
           size="large"
@@ -30,6 +40,31 @@
           show-password
           @keyup.enter="onSubmit"
         />
+      </el-form-item>
+
+      <!-- 验证码通道（Mobile/Mail） -->
+      <el-form-item v-else label="验证码" prop="code">
+        <div class="code-row">
+          <el-input v-model="form.code" size="large" placeholder="验证码" clearable @keyup.enter="onSubmit" />
+          <el-button size="large" :disabled="countdown > 0" @click="onSendCode">
+            {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+          </el-button>
+        </div>
+      </el-form-item>
+
+      <!-- 图片验证码（login.captcha=true，仅密码通道） -->
+      <el-form-item v-if="channel === 'Password' && needCaptcha" label="图片验证码" prop="captchaCode">
+        <div class="code-row">
+          <el-input v-model="form.captchaCode" size="large" placeholder="图片验证码" clearable @keyup.enter="onSubmit" />
+          <img
+            v-if="captcha.image"
+            class="captcha-img"
+            :src="captchaSrc"
+            alt="验证码"
+            title="点击刷新"
+            @click="loadCaptcha"
+          />
+        </div>
       </el-form-item>
 
       <el-alert
@@ -49,35 +84,129 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Lock, User } from '@element-plus/icons-vue';
 import AuthShell from '@/components/cube/AuthShell.vue';
 import { DEFAULT_ROUTE, PROJECT } from '@/config/app';
-import { useAuthStore } from '@/stores/auth';
+import { AuthCategory, useAuthStore } from '@/stores/auth';
 
 /**
- * 登录页（铁律 E5）
+ * 登录页（铁律 E5 + A-01）
  *  L1 左栏文案来自 PROJECT，按项目填业务语言，禁技术栈话术
  *  L2 账号/密码不预填，页面上不出现任何测试账号提示
  *  L3 不渲染接口路径、加密方式、配置开关等实现细节
  *  L4 不出现租户/组织选择控件——租户由登录响应头 X-Tenant 下发
+ *
+ * A-01 通道矩阵（全部来自 GET /Auth/LoginConfig，零硬编码）：
+ *   login.captcha            → 图片验证码（仅密码通道）
+ *   security.challengeRequired → Challenge-Response 密码加密（true 才请求 /Auth/Challenge）
+ *   register.sms / register.mail 或 security 侧通道开关 → 手机/邮箱验证码登录通道
+ *   （通道开放判据：LoginConfig 未下发 login.channels 时，保守只开密码通道）
+ * MFA：loginWithPassword 返回 mfaRequired=true 时提示走二次验证（A-05）。
  */
 const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
 
-const formRef = ref();
+const formRef = ref<FormInstance>();
 const loading = ref(false);
 const errorText = ref('');
 
-const form = reactive({ username: '', password: '' });
+const config = ref<Record<string, any>>({});
 
-const rules = {
-  username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
-};
+/* ------------------------------ 通道矩阵 ------------------------------ */
+
+type Channel = 'Password' | 'Mobile' | 'Mail';
+const channel = ref<Channel>('Password');
+
+const channels = computed<Channel[]>(() => {
+  const list: Channel[] = ['Password'];
+  // 验证码通道开放判据：短信/邮箱注册或验证任一开启即视为通道可用（未下发则保守只开密码）
+  const reg = (config.value.register ?? {}) as Record<string, any>;
+  if (reg.sms || config.value.enableSmsLogin) list.push('Mobile');
+  if (reg.mail || config.value.enableMailLogin) list.push('Mail');
+  return list;
+});
+
+const channelOptions = computed(() =>
+  channels.value.map((c) => ({ value: c, label: c === 'Password' ? '密码登录' : c === 'Mobile' ? '短信登录' : '邮箱登录' })),
+);
+
+const needCaptcha = computed(() => {
+  const login = (config.value.login ?? {}) as Record<string, any>;
+  const security = (config.value.security ?? {}) as Record<string, any>;
+  return !!(login.captcha ?? security.captcha);
+});
+const challengeRequired = computed(() => {
+  const security = (config.value.security ?? {}) as Record<string, any>;
+  return security.challengeRequired === true;
+});
+/** 验证码通道：短信用手机号、邮箱用邮箱地址（username 字段复用） */
+const codeChannel = computed<'Sms' | 'Mail'>(() => (channel.value === 'Mobile' ? 'Sms' : 'Mail'));
+
+const form = reactive({ username: '', password: '', code: '', captchaCode: '' });
+
+const rules = computed<FormRules>(() => {
+  const r: FormRules = {
+    username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
+  };
+  if (channel.value === 'Password') {
+    r.password = [{ required: true, message: '请输入密码', trigger: 'blur' }];
+    if (needCaptcha.value) r.captchaCode = [{ required: true, message: '请输入图片验证码', trigger: 'blur' }];
+  } else {
+    r.code = [{ required: true, message: '请输入验证码', trigger: 'blur' }];
+  }
+  return r;
+});
+
+/* ------------------------------ 图片验证码 ------------------------------ */
+
+const captcha = reactive({ id: '', image: '' });
+const captchaSrc = computed(() =>
+  captcha.image ? 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(captcha.image))) : '',
+);
+async function loadCaptcha() {
+  try {
+    const c = await auth.getCaptcha();
+    if (c) {
+      captcha.id = c.captchaId;
+      captcha.image = c.image;
+      form.captchaCode = '';
+    }
+  } catch {
+    /* 验证码获取失败不阻断填写，提交时后端会再次校验 */
+  }
+}
+
+/* ------------------------------ 短信/邮箱验证码 ------------------------------ */
+
+const countdown = ref(0);
+let timer: number | undefined;
+function startCountdown() {
+  countdown.value = 60;
+  timer = window.setInterval(() => {
+    countdown.value -= 1;
+    if (countdown.value <= 0 && timer) window.clearInterval(timer);
+  }, 1000);
+}
+
+async function onSendCode() {
+  if (!form.username) {
+    ElMessage.warning(channel.value === 'Mobile' ? '请先填写手机号' : '请先填写邮箱');
+    return;
+  }
+  try {
+    await auth.sendCode(codeChannel.value, form.username, 'Login');
+    startCountdown();
+    ElMessage.success('验证码已发送');
+  } catch (e: any) {
+    ElMessage.error(e?.message || '发送验证码失败');
+  }
+}
+
+/* ------------------------------ 提交 ------------------------------ */
 
 async function onSubmit() {
   const valid = await formRef.value?.validate().catch(() => false);
@@ -86,15 +215,34 @@ async function onSubmit() {
   loading.value = true;
   errorText.value = '';
   try {
-    await auth.login(form.username.trim(), form.password);
-    ElMessage.success('登录成功');
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : DEFAULT_ROUTE;
-    await router.replace(redirect);
+    if (channel.value === 'Password') {
+      const outcome = await auth.loginWithPassword(
+        form.username.trim(),
+        form.password,
+        needCaptcha.value ? { captchaId: captcha.id, captchaCode: form.captchaCode } : undefined,
+        challengeRequired.value,
+      );
+      if (outcome.mfaRequired) {
+        // A-05 二次验证页在安全中心批次落地；先给可读提示，避免用户以为登录失败
+        errorText.value = '该账号已开启两步验证，请使用密码登录后按提示完成验证（或联系管理员）。';
+        return;
+      }
+    } else {
+      await auth.loginWithCode(form.username.trim(), form.code, channel.value === 'Mobile' ? AuthCategory.Mobile : AuthCategory.Mail);
+    }
+    afterLogin();
   } catch (e: any) {
     errorText.value = normalizeError(e);
+    if (needCaptcha.value) loadCaptcha();
   } finally {
     loading.value = false;
   }
+}
+
+function afterLogin() {
+  ElMessage.success('登录成功');
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : DEFAULT_ROUTE;
+  router.replace(redirect);
 }
 
 function normalizeError(e: any): string {
@@ -105,9 +253,21 @@ function normalizeError(e: any): string {
   }
   return '暂时无法连接服务器，请稍后再试';
 }
+
+onMounted(async () => {
+  try {
+    config.value = (await auth.getLoginConfig()) as Record<string, any>;
+  } catch {
+    config.value = {};
+  }
+  if (needCaptcha.value) loadCaptcha();
+});
 </script>
 
 <style scoped>
+.login-channels {
+  margin-bottom: 18px;
+}
 .login-form :deep(.el-form-item) {
   margin-bottom: 20px;
 }
@@ -127,6 +287,21 @@ function normalizeError(e: any): string {
 
 .login-form :deep(.el-input__wrapper.is-focus) {
   box-shadow: 0 0 0 1px var(--el-color-primary) inset;
+}
+
+.code-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.code-row .el-input {
+  flex: 1;
+}
+.captcha-img {
+  height: 40px;
+  cursor: pointer;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--cube-radius-control);
 }
 
 .login-error {

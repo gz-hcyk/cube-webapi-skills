@@ -180,6 +180,26 @@
   gap: 4px;
 }
 
+/* D-03：图片/颜色/图标列的行内展示 */
+.cube-cell__image {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+}
+
+.cube-cell__color {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cube-cell__color-dot {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 3px;
+}
+
 /* 空态：给足呼吸感，主操作可直达 */
 .cube-table .el-table__empty-block {
   min-height: 280px;

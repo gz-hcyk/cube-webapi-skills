@@ -81,7 +81,16 @@ export type FieldControl =
   | 'daterange'
   | 'time'
   | 'upload'
-  | 'rich-text';
+  | 'image'
+  | 'file'
+  | 'rich-text'
+  | 'markdown'
+  | 'json'
+  | 'color'
+  | 'icon'
+  | 'email'
+  | 'tel'
+  | 'url';
 
 /* ------------------------------ 基础工具 ------------------------------ */
 
@@ -440,9 +449,18 @@ export function isSelectableForeignKey(f: DataField): boolean {
  * → map/dataSource → 基础类型
  */
 export function selectFormControl(f: DataField): FieldControl {
+  // 1) itemType 特化编辑器（按优先级自上而下，首个命中即采用）
   const item = String(f.itemType ?? '').toLowerCase();
   if (item === 'html' || item === 'richtext') return 'rich-text';
-  if (item === 'image' || item === 'file' || item === 'attach' || item === 'upload') return 'upload';
+  if (item === 'markdown' || item === 'md') return 'markdown';
+  if (item === 'json' || item === 'map' || item === 'object') return 'json';
+  if (item === 'color') return 'color';
+  if (item === 'icon') return 'icon';
+  if (item === 'image') return 'image';
+  if (item === 'file' || item === 'attach' || item === 'upload') return 'file';
+  if (item === 'mail') return 'email';
+  if (item === 'mobile' || item === 'phone') return 'tel';
+  if (item === 'url') return 'url';
   if (item === 'password') return 'password';
 
   if (isBooleanField(f)) return 'switch';
@@ -481,9 +499,15 @@ export function isRangeControl(control: FieldControl): boolean {
   return control === 'daterange';
 }
 
-/** 不支持富文本编辑器时降级（避免为一个字段引一整套依赖） */
+/**
+ * 不支持对应编辑器时的降级（避免为一个字段引一整套依赖）。
+ * rich-text/markdown/json 编辑器为技能自持零依赖实现，正常不会命中这里；
+ * 保留表项供业务裁剪依赖时使用。
+ */
 export const CONTROL_FALLBACK: Partial<Record<FieldControl, FieldControl>> = {
   'rich-text': 'textarea',
+  markdown: 'textarea',
+  json: 'textarea',
 };
 
 /* ------------------------------ 列表列 ------------------------------ */
@@ -510,11 +534,13 @@ export function buildColumns(fields: DataField[], options: { exclude?: string[] 
 
     const control = selectFormControl(f);
     const label = String(f.displayName || f.name || prop);
-    const longText = control === 'textarea' || control === 'rich-text';
+    const longText = control === 'textarea' || control === 'rich-text' || control === 'markdown' || control === 'json';
 
     let width: number | undefined;
     let minWidth: number | undefined;
     if (control === 'switch') width = 88;
+    else if (control === 'color' || control === 'icon') width = 96;
+    else if (control === 'image') width = 96;
     else if (control === 'datetime') width = 168;
     else if (control === 'date') width = 120;
     else if (control === 'time') width = 100;
