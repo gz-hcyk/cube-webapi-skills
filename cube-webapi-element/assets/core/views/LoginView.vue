@@ -1,6 +1,29 @@
 <template>
   <AuthShell heading="欢迎回来" :subheading="PROJECT.subtitle">
+    <!-- A-05 MFA 二次验证：mfa_required 后接管整表单，输入 6 位动态码换正式令牌 -->
+    <div v-if="mfaActive" class="mfa-block">
+      <el-alert
+        type="info"
+        title="该账号已开启两步验证，请输入动态验证码完成登录"
+        :closable="false"
+        show-icon
+        class="login-error"
+      />
+      <el-input
+        v-model="mfaCode"
+        size="large"
+        placeholder="6 位动态验证码"
+        maxlength="6"
+        @keyup.enter="onVerifyMfa"
+      />
+      <el-button type="primary" size="large" class="login-submit" :loading="mfaVerifying" @click="onVerifyMfa">
+        验证并登录
+      </el-button>
+      <el-button link class="mfa-back" @click="cancelMfa">返回重新登录</el-button>
+    </div>
+
     <el-form
+      v-else
       ref="formRef"
       :model="form"
       :rules="rules"
@@ -222,9 +245,11 @@ async function onSubmit() {
         needCaptcha.value ? { captchaId: captcha.id, captchaCode: form.captchaCode } : undefined,
         challengeRequired.value,
       );
-      if (outcome.mfaRequired) {
-        // A-05 二次验证页在安全中心批次落地；先给可读提示，避免用户以为登录失败
-        errorText.value = '该账号已开启两步验证，请使用密码登录后按提示完成验证（或联系管理员）。';
+      if (outcome.mfaRequired && outcome.mfaToken) {
+        // A-05：进入 MFA 二次验证步骤（POST /Mfa/Verify 用动态码换正式令牌）
+        mfaActive.value = true;
+        mfaToken.value = outcome.mfaToken;
+        errorText.value = '';
         return;
       }
     } else {
@@ -252,6 +277,36 @@ function normalizeError(e: any): string {
     return String(e.message);
   }
   return '暂时无法连接服务器，请稍后再试';
+}
+
+/* ----- A-05 MFA 二次验证 ----- */
+const mfaActive = ref(false);
+const mfaToken = ref('');
+const mfaCode = ref('');
+const mfaVerifying = ref(false);
+
+async function onVerifyMfa() {
+  if (mfaCode.value.trim().length < 6) {
+    errorText.value = '';
+    ElMessage.warning('请输入 6 位动态验证码');
+    return;
+  }
+  mfaVerifying.value = true;
+  try {
+    await auth.verifyMfa(mfaToken.value, mfaCode.value.trim());
+    mfaActive.value = false;
+    afterLogin();
+  } catch (e: any) {
+    ElMessage.error(e?.message || 'MFA 验证失败');
+  } finally {
+    mfaVerifying.value = false;
+  }
+}
+
+function cancelMfa() {
+  mfaActive.value = false;
+  mfaToken.value = '';
+  mfaCode.value = '';
 }
 
 onMounted(async () => {
@@ -306,6 +361,15 @@ onMounted(async () => {
 
 .login-error {
   margin-bottom: 16px;
+}
+
+/* A-05 MFA 块 */
+.mfa-block .login-submit {
+  margin-top: 16px;
+}
+.mfa-back {
+  margin-top: 10px;
+  width: 100%;
 }
 
 .login-submit {

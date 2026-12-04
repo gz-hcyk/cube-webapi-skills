@@ -250,6 +250,29 @@ export const useAuthStore = defineStore('auth', () => {
     if (r.code !== 0) throw new Error(r.message || '注册失败');
   }
 
+  /** MFA 二步验证（A-05）：登录返回 mfa_required:{token} 后，用 6 位码换正式令牌 */
+  async function verifyMfa(mfaToken: string, code: string): Promise<void> {
+    const r = await postRaw<any>('/Mfa/Verify', { mfaToken, code });
+    const payload = normToken(r?.data);
+    if (r?.code !== 0 || !payload.accessToken) throw new Error(r?.message || 'MFA 验证失败');
+    setTokens(payload.accessToken, payload.refreshToken, payload.expireIn);
+    token.value = payload.accessToken;
+    username.value = getUsernameFromToken() || username.value;
+    await loadMenus(true);
+  }
+
+  /** 忘记密码——重置密码（A-03 第二步）。newPassword/confirmPassword 为明文或 Challenge 密文 */
+  async function resetPassword(usernameValue: string, code: string, newPassword: string, confirmPassword: string): Promise<void> {
+    const r = await postRaw<boolean>('/Auth/ResetPassword', {
+      username: usernameValue,
+      code,
+      newPassword,
+      confirmPassword,
+      challengeId: '',
+    });
+    if (r.code !== 0) throw new Error(r.message || '重置失败');
+  }
+
   /** 菜单：全局只拉一次；换账号/刷新页面后重新拉 */
   async function loadMenus(force = false): Promise<MenuNode[]> {
     if (menuLoaded.value && !force) return menus.value;
@@ -286,6 +309,8 @@ export const useAuthStore = defineStore('auth', () => {
     getCaptcha,
     sendCode,
     registerUser,
+    verifyMfa,
+    resetPassword,
     loginWithPassword,
     loginWithCode,
     loadMenus,

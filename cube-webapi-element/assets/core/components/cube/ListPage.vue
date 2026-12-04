@@ -59,6 +59,42 @@
           </template>
         </div>
         <div class="cube-toolbar__right">
+          <!-- C-12 图表：取当前已加载行聚合绘图（所见即所图） -->
+          <el-tooltip v-if="!resource.isTree.value" content="按当前列表数据绘图" placement="top">
+            <el-button :icon="TrendCharts" text :disabled="!tableData.length" @click="chartVisible = true">图表</el-button>
+          </el-tooltip>
+          <!-- C-04 列设置：显隐/顺序/恢复默认；localStorage 按 area/controller 持久化 -->
+          <el-popover placement="bottom-end" :width="260" trigger="click">
+            <template #reference>
+              <el-button :icon="Setting" text>列设置</el-button>
+            </template>
+            <div class="cube-colset">
+              <div class="cube-colset__head">
+                <span>列显示与顺序</span>
+                <el-button link size="small" type="primary" @click="resetColState">恢复默认</el-button>
+              </div>
+              <div
+                v-for="(c, i) in colState.list"
+                :key="c.prop"
+                class="cube-colset__row"
+                draggable="true"
+                @dragstart="colDragIndex = i"
+                @dragover.prevent
+                @drop="onColDrop(i)"
+              >
+                <el-icon :size="12" class="cube-colset__drag"><Rank /></el-icon>
+                <el-checkbox v-model="c.visible" :label="c.label" />
+                <span class="cube-colset__ops">
+                  <el-button link size="small" :disabled="i === 0" @click="moveCol(i, -1)">↑</el-button>
+                  <el-button link size="small" :disabled="i === colState.list.length - 1" @click="moveCol(i, 1)">↓</el-button>
+                </span>
+              </div>
+            </div>
+          </el-popover>
+          <!-- C-09 清空表：Develop 动作，仅开发模式编译；输入 CLEAR 口令二次确认 -->
+          <el-tooltip v-if="isDev && resource.canDelete.value" content="清空整张表（仅开发模式；危险操作）" placement="top">
+            <el-button text type="danger" :icon="DeleteFilled" :loading="clearing" @click="onClearTable">清空表</el-button>
+          </el-tooltip>
           <!-- C-06 导出多格式：Excel/Csv/Json/Xml/Zip；端点与失败指引见 api/entityTransfer.ts -->
           <el-dropdown v-if="!resource.isTree.value" @command="onExportAs">
             <el-button :icon="Download" text :loading="exporting">
@@ -120,6 +156,8 @@
         @sort-change="onSortChange"
         @row-dblclick="onRowDblclick"
         @selection-change="onSelectionChange"
+        :show-summary="!!resource.stat.value && !resource.isTree.value"
+        :summary-method="summaryMethod"
       >
         <!-- C-08 批量操作列：只读/树表不渲染；row-key 必须配合 reserve-selection 跨页保留 -->
         <el-table-column
@@ -130,7 +168,7 @@
           :reserve-selection="true"
         />
         <el-table-column
-          v-for="col in columns"
+          v-for="col in displayColumns"
           :key="col.prop"
           :prop="col.prop"
           :label="col.label"
@@ -268,6 +306,9 @@
       @edit="onEditFromDetail"
     />
 
+    <!-- C-12 图表抽屉 -->
+    <ChartPanel v-model="chartVisible" :rows="tableData" :columns="displayColumns" />
+
     <!-- C-07 导入结果：成功/失败行数 + 逐行错误（后端返回时才有） -->
     <el-dialog v-model="importResultVisible" title="导入结果" width="560px" align-center>
       <el-alert
@@ -292,13 +333,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { ArrowDown, Delete, Download, Plus, Refresh, RefreshLeft, Search, Upload } from '@element-plus/icons-vue';
+import { ArrowDown, Delete, DeleteFilled, Download, Plus, Rank, Refresh, RefreshLeft, Search, Setting, TrendCharts, Upload } from '@element-plus/icons-vue';
 import FieldControl from './FieldControl.vue';
 import FormDialog from './FormDialog.vue';
 import DetailDrawer from './DetailDrawer.vue';
+import ChartPanel from './ChartPanel.vue';
 import {
+  clearTable,
   deleteAllByQuery,
   downloadExport,
   EXPORT_FORMATS,
@@ -351,6 +394,149 @@ const resource = useEntityResource({
 const pageTitle = computed(() => props.title || props.controller);
 const lookups = computed(() => resource.lookups.value);
 const columns = computed(() => buildColumns(resource.listFields.value));
+
+/* ----- C-04 列设置：显隐/顺序/恢复默认；localStorage 按 area/controller 持久化 ----- */
+const COLS_KEY = `cube-cols:${props.area}/${props.controller}`;
+interface ColStateItem {
+  prop: string;
+  label: string;
+  visible: boolean;
+}
+const colState = reactive<{ list: ColStateItem[] }>({ list: [] });
+const colDragIndex = ref(-1);
+/** 是否存在用户自定义（无自定义时不落任何状态，跟随元数据） */
+const colCustomized = ref(false);
+
+watch(
+  columns,
+  (cols) => {
+    const saved = colCustomized.value ? readColPrefs() : null;
+    if (saved) {
+      // 元数据字段优先按保存顺序排；新增字段追加到尾部（默认可见）
+      const ordered: ColStateItem[] = [];
+      for (const p of saved.order) {
+        const hit = cols.find((c) => c.prop === p);
+        if (hit) ordered.push({ prop: hit.prop, label: hit.label, visible: !saved.hidden.includes(hit.prop) });
+      }
+      for (const c of cols) {
+        if (!ordered.some((o) => o.prop === c.prop)) ordered.push({ prop: c.prop, label: c.label, visible: true });
+      }
+      colState.list = ordered;
+    } else {
+      colState.list = cols.map((c) => ({ prop: c.prop, label: c.label, visible: true }));
+    }
+  },
+  { immediate: true },
+);
+
+function readColPrefs(): { order: string[]; hidden: string[] } | null {
+  try {
+    const raw = localStorage.getItem(COLS_KEY);
+    return raw ? (JSON.parse(raw) as { order: string[]; hidden: string[] }) : null;
+  } catch {
+    return null;
+  }
+}
+
+watch(
+  () => colState.list.map((c) => `${c.prop}:${c.visible ? 1 : 0}`).join(','),
+  () => {
+    if (!colCustomized.value) return;
+    const prefs = {
+      order: colState.list.map((c) => c.prop),
+      hidden: colState.list.filter((c) => !c.visible).map((c) => c.prop),
+    };
+    try {
+      localStorage.setItem(COLS_KEY, JSON.stringify(prefs));
+    } catch {
+      /* 存储满/隐私模式：列设置退化为会话级，不阻断 */
+    }
+  },
+);
+
+/** 实际渲染列 = 用户显隐/排序后的列（回指完整列定义，保留 width/control/field 等元数据） */
+const displayColumns = computed(() =>
+  colState.list
+    .filter((c) => c.visible)
+    .map((c) => columns.value.find((col) => col.prop === c.prop))
+    .filter((c): c is (typeof columns.value)[number] => !!c),
+);
+
+function moveCol(index: number, delta: number) {
+  const target = index + delta;
+  if (target < 0 || target >= colState.list.length) return;
+  const list = colState.list;
+  [list[index], list[target]] = [list[target], list[index]];
+  colCustomized.value = true;
+}
+
+function onColDrop(targetIndex: number) {
+  const from = colDragIndex.value;
+  colDragIndex.value = -1;
+  if (from < 0 || from === targetIndex) return;
+  const list = colState.list;
+  const [moved] = list.splice(from, 1);
+  list.splice(from < targetIndex ? targetIndex - 1 : targetIndex, 0, moved);
+  colCustomized.value = true;
+}
+
+function resetColState() {
+  colCustomized.value = false;
+  try {
+    localStorage.removeItem(COLS_KEY);
+  } catch {
+    /* ignore */
+  }
+  colState.list = columns.value.map((c) => ({ prop: c.prop, label: c.label, visible: true }));
+}
+
+/* ----- C-11 统计行：resource.stat（后端 GetPage 附带）按列渲染；主键列「总计」 ----- */
+function summaryMethod(param: { columns: Array<{ property?: string; label?: string }> }): string[] {
+  const stat = (resource.stat.value ?? {}) as Record<string, unknown>;
+  return param.columns.map((col, i) => {
+    if (i === 0) return '总计';
+    if (!col.property) return '';
+    const v = stat[col.property];
+    if (v === undefined || v === null || v === '') return '';
+    return String(v);
+  });
+}
+
+/* ----- C-09 清空表：Develop 动作；仅开发模式；输入 CLEAR 口令确认 ----- */
+const isDev = import.meta.env.DEV;
+const clearing = ref(false);
+async function onClearTable() {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '将清空整张表（不受当前筛选影响），删除后不可恢复。输入 CLEAR 以确认。',
+      '清空表确认',
+      { type: 'error', confirmButtonText: '清空', cancelButtonText: '取消', inputPlaceholder: 'CLEAR' },
+    );
+    if (value !== 'CLEAR') {
+      ElMessage.warning('口令不匹配，已取消。');
+      return;
+    }
+  } catch {
+    return; // 用户取消
+  }
+  clearing.value = true;
+  try {
+    const result = await clearTable(resource.area.value, resource.controller.value, 'CLEAR');
+    ElMessage.success(result.message || '已清空');
+    reload();
+  } catch (e: any) {
+    const msg = e?.message || '清空失败';
+    // 403/404：后端未开 DEBUG 编译或权限不足——显式转述而不是笼统报错
+    if (/403|权限/.test(msg)) ElMessage.error('清空表被拒绝（403）：该动作仅开发模式下的系统管理员可用。');
+    else if (/404|405/.test(msg)) ElMessage.warning(`清空端点不存在：/${resource.area.value}/${resource.controller.value}/Clear。生产编译默认关闭，属正常。`);
+    else ElMessage.error(msg);
+  } finally {
+    clearing.value = false;
+  }
+}
+
+/* ----- C-12 图表抽屉 ----- */
+const chartVisible = ref(false);
 const searchItems = computed(() =>
   buildFormItems(resource.searchFields.value, {
     mode: 'search',
@@ -663,5 +849,35 @@ defineExpose({ resource, reload, openCreate, openEdit });
 
 .import-errors__line + .import-errors__line {
   margin-top: 4px;
+}
+
+/* C-04 列设置弹层 */
+.cube-colset__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.cube-colset__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  cursor: grab;
+}
+.cube-colset__row:active {
+  cursor: grabbing;
+}
+.cube-colset__row :deep(.el-checkbox) {
+  flex: 1;
+  margin-right: 0;
+}
+.cube-colset__drag {
+  color: var(--el-text-color-placeholder);
+}
+.cube-colset__ops {
+  flex: none;
 }
 </style>

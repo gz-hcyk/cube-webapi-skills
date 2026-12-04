@@ -30,6 +30,27 @@ const router = createRouter({
       meta: { public: true, title: '注册' },
     },
     {
+      // A-03 找回密码（两步重置）
+      path: '/forgot-password',
+      name: 'forgot-password',
+      component: () => import('@/views/ForgotPasswordView.vue'),
+      meta: { public: true, title: '找回密码' },
+    },
+    {
+      // A-04 激活（链接直达 / 验证码激活；版本未内置时显式降级）
+      path: '/activate',
+      name: 'activate',
+      component: () => import('@/views/ActivateView.vue'),
+      meta: { public: true, title: '账号激活' },
+    },
+    {
+      // A-07 第三方登录回跳（token/code/error 三分支）
+      path: '/sso-callback',
+      name: 'sso-callback',
+      component: () => import('@/views/SsoCallbackView.vue'),
+      meta: { public: true, title: '第三方登录' },
+    },
+    {
       path: '/',
       component: BasicLayout,
       redirect: DEFAULT_ROUTE,

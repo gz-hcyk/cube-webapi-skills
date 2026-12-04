@@ -36,11 +36,11 @@
 |---|---|:--:|---|:--:|
 | A-01 | 登录页按 `LoginConfig.login.*` 渲染通道；错误/限流/验证码提示 | P0 | `LoginView`（通道切换 + 图片验证码 + `api/crypto.ts` RSA-OAEP Challenge 加密 + mfa_required 识别） | ✅ |
 | A-02 | 注册页 | P0 | `views/RegisterView.vue`（register.* 通道矩阵 + 验证码 + 倒计时 + 待激活分流） | ✅ |
-| A-03 | 找回密码（两步重置） | CFG | 无 | ⬜ |
-| A-04 | 激活 / 重发 | CFG | 无 | ⬜ |
-| A-05 | MFA 二次验证（`code=-7` 后 TOTP） | CFG | 无 | ⬜ |
+| A-03 | 找回密码（两步重置） | CFG | `views/ForgotPasswordView.vue`（渠道跟随 LoginConfig + 发码倒计时 + 重置） | ✅ |
+| A-04 | 激活 / 重发 | CFG | `views/ActivateView.vue`（链接直达 + 验证码激活；Auth/Activate 6.15 未内置→显式降级，发码降级 SendCode/Register） | ✅ ⚠️ 端点未内置 |
+| A-05 | MFA 二次验证（`code=-7` 后 TOTP） | CFG | `LoginView` mfaRequired 分支接管表单 + `auth.verifyMfa`（POST /Mfa/Verify） | ✅ |
 | A-06 | OAuth 回跳注册 | CFG | `RegisterView` OAuth 预填机制（只填空字段；回跳来源页 SsoCallback 属 A-07） | 🧩 |
-| A-07 | SSO/OIDC 入口与回跳；绑定/解绑 | CFG | 无 | ⬜ |
+| A-07 | SSO/OIDC 入口与回跳；绑定/解绑 | CFG | `views/SsoCallbackView.vue`（token/code/error 三分支 + 未绑定跳注册预填 A-06）+ AccountView Binds/UnBind | ✅ |
 | A-08 | 退出登录：清状态回登录页 | P0 | `stores/auth.ts` logout + `BasicLayout` 用户下拉 | ✅ |
 
 ### 1.2 B 壳层与导航
@@ -65,15 +65,15 @@
 | C-01 | 列表框架：查询区+工具栏+表格+分页；空/加载/错误；树表/只读 | P0 | `components/cube/ListPage.vue` | ✅ |
 | C-02 | 搜索区：模糊/布尔/枚举/数据源/日期区间/数值区间/地区/LOV | P0 | `ListPage` 搜索栏 + `buildFormItems`（须传 `lookups`） | ✅ |
 | C-03 | 表格列：全 ItemType + 超链接/虚拟列/颜色；列宽/对齐/横滚 | P0 | `buildColumns(list)` + `fieldRender.ts` | ✅ |
-| C-04 | 列设置：显隐/顺序/持久化/固定列 | P1 | 无 | ⬜ |
+| C-04 | 列设置：显隐/顺序/持久化/固定列 | P1 | `ListPage` 列设置弹层（显隐 + 拖拽/按钮排序 + 恢复默认；localStorage 按 area/controller，新增字段自动追加） | ✅ |
 | C-05 | 工具栏：添加/导入/导出/刷新/图表/高级；按权限显隐 | P0 | `ListPage` 工具栏（新增/刷新/导出 5 格式/导入/删除全部） | 🧩 缺图表/高级入口（随 C-04/C-12 批次六补） |
 | C-06 | 导出 Excel/Csv/Json/Xml/Zip；文件流；失败提示 | P0 | `api/entityTransfer.ts` downloadExport（5 格式 dropdown；文件名 RFC5987；JSON 错误体识别；404/405 显式指引） | ✅ |
 | C-07 | 导入：一个入口自动识别 4 格式；成功/失败行；Zip 必测 | P0 | `ListPage` 导入按钮 + `api/entityTransfer.ts` importEntityFile（multipart，结果对话框含逐行错误） | ✅ |
 | C-08 | 删除选中 + 删除全部（按当前查询条件） | P0 | `ListPage` 选择列（跨页保留）+ 批量条 + deleteAllByQuery（无生效条件禁用，确认框展示条件人话） | ✅ |
-| C-09 | 清空表/备份/恢复（开发模式 + 系统管理员） | P2 | 无 | ⬜ |
+| C-09 | 清空表/备份/恢复（开发模式 + 系统管理员） | P2 | `ListPage` 清空表（DEV 编译摇掉 + CLEAR 口令 + 403/404 显式转述）；备份/恢复仍属 DbView 范畴（H-06） | ✅（表级清空） |
 | C-10 | 操作列：查看/编辑/删除 + 双击进详情 | P0 | `ListPage` 行操作 + `DetailDrawer` | ✅ |
-| C-11 | 统计行（同列格式，主键列「总计」） | P1 | 无 | ⬜ |
-| C-12 | 图表（ECharts 切换/resize/释放） | P2 | 无 | ⬜ |
+| C-11 | 统计行（同列格式，主键列「总计」） | P1 | `ListPage` el-table show-summary + summaryMethod（resource.stat 按列渲染，首列「总计」） | ✅ |
+| C-12 | 图表（ECharts 切换/resize/释放） | P2 | `components/cube/ChartPanel.vue`（柱/折/饼、维度/度量用户选、同分类聚合、dispose+ResizeObserver）+ 工具栏入口 | ✅ |
 | C-13 | 自定义 toolbar / 渲染器 / preset / M3 页 | P2 | `references/page-composition.md`（薄页面、扩控件） | 🧩 |
 
 ### 1.4 D 表单与详情
@@ -135,7 +135,7 @@
 | J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts`（零依赖白名单清理 + renderSafeMarkdown）已落地，编辑器/通知接线中 | 🧩 |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 40 ／ 🧩 10 ／ ⬜ 10。（批次六后：B-07/E-01/E-02/E-03/I-01 → ✅）
+**现状汇总（60 条）**：✅ 48 ／ 🧩 10 ／ ⬜ 2。（批次七后：A-03/04/05/07、C-04/09/11/12 → ✅；B-10/F-04 移动端 P2 保持 ⬜）
 
 ## 2. P0 门槛（21 条，本技能现状）
 
