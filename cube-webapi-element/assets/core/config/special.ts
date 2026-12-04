@@ -20,6 +20,12 @@ export const SPECIAL_VIEWS: Record<string, () => Promise<Component>> = {
   '/Admin/Cube': () => import('@/views/special/ConfigHost.vue').then((m) => m.default),
   // 服务器信息 / 运行监控（IndexController 非实体控制器；E-01/E-03）
   '/Admin/Index': () => import('@/views/special/ServerInfoView.vue').then((m) => m.default),
+  // 文件管理（FileController 非实体控制器；H-05）
+  '/Admin/File': () => import('@/views/special/FileView.vue').then((m) => m.default),
+  // 数据库管理（DbController 非实体控制器；H-06）
+  '/Admin/Db': () => import('@/views/special/DbView.vue').then((m) => m.default),
+  // 发布通知（H-06 骨架 + NOTIFY_SEND_URL 显式降级）
+  '/Cube/NotifySend': () => import('@/views/special/NotifySendView.vue').then((m) => m.default),
   // 工作台部件管理（WidgetController 非实体控制器；E-02）
   '/Cube/Widget': () => import('@/views/special/WidgetBoardView.vue').then((m) => m.default),
 };
