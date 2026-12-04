@@ -863,5 +863,17 @@
   "已提交执行": "已提交执行",
   "配置": "配置",
   "确认删除 {p1} ?": "Delete {p1}?",
-  "确认删除选中的 {p1} 条记录 ?": "Delete {p1} selected record(s)?"
+  "确认删除选中的 {p1} 条记录 ?": "Delete {p1} selected record(s)?",
+  "移动端推送设备": "Mobile push device",
+  "已注册": "Registered",
+  "未注册": "Not registered",
+  "设备码：{p1}。本机已加入推送通道，管理员发布的通知可送达此设备": "Device code: {p1}. This device is on the push channel and can receive notifications",
+  "注册当前设备后，管理员发布的通知可通过推送通道送达本机（浏览器 / PWA）": "Register this device so notifications published by admins can be delivered here (browser / PWA)",
+  "注册本设备": "Register this device",
+  "注销设备": "Unregister device",
+  "注册成功，本设备已加入推送通道": "Registered. This device has joined the push channel",
+  "确认注销本设备的推送接收？注销后不再收到推送通知": "Unregister push for this device? You will no longer receive push notifications",
+  "注销确认": "Unregister confirmation",
+  "注销": "Unregister",
+  "已注销本设备": "Device unregistered"
 }

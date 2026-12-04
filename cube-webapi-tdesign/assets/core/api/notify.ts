@@ -180,3 +180,107 @@ export async function sendNotification(payload: NotifySendPayload): Promise<void
   }
   await http.post(NOTIFY_SEND_URL, payload)
 }
+
+/* ---------------------------------------------------------------------------
+ * F-04：移动端推送设备注册/注销。
+ * 端点按《魔方皮肤功能清单》口径：POST /Notify/RegisterDevice、/Notify/UnregisterDevice。
+ * 设备唯一码 deviceCode 由前端生成并持久化（localStorage），注册/注销都以它为幂等键 ——
+ * 同一浏览器重复注册只对应一台设备；deviceCode 生成后不再变化（注销也不删码，
+ * 避免注销重注产生新码在后端堆积僵尸行）。
+ * 运行期降级：端点 404 / 无权限 → { ok:false, reason }，UI 卡片给可读指引，不静默失败。
+ * ------------------------------------------------------------------------- */
+
+/** F-04 设备注册端点。设为 null 可整体停用推送设备功能（消息中心的设备卡片随之隐藏） */
+export const NOTIFY_DEVICE_REGISTER_URL: string | null = '/api/Admin/Notify/RegisterDevice';
+/** F-04 设备注销端点 */
+export const NOTIFY_DEVICE_UNREGISTER_URL = '/api/Admin/Notify/UnregisterDevice';
+
+export interface PushDeviceInfo {
+  /** 设备唯一码（前端生成持久化，幂等键） */
+  deviceCode: string;
+  /** 设备名称（UA 精简描述，给人看） */
+  deviceName: string;
+  /** 平台：ios / android / harmony / desktop / other */
+  platform: string;
+  /** 推送令牌（厂商通道 / Web Push 订阅，通道未定前可空） */
+  pushToken?: string;
+}
+
+/** 本地「已注册」标记（视角是本机：准确状态以后端为准，这里只管 UI 初值） */
+const DEVICE_CODE_KEY = 'cube.push.deviceCode';
+const DEVICE_REGISTERED_KEY = 'cube.push.deviceRegistered';
+
+function detectPlatform(): string {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  if (/HarmonyOS/i.test(ua)) return 'harmony';
+  if (/Windows|Macintosh|Linux/i.test(ua)) return 'desktop';
+  return 'other';
+}
+
+/** 取/生成设备唯一码：优先复用 localStorage 已有码；无则生成并落盘 */
+export function getDeviceCode(): string {
+  let code = localStorage.getItem(DEVICE_CODE_KEY);
+  if (!code) {
+    code =
+      'web-' +
+      (typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+    localStorage.setItem(DEVICE_CODE_KEY, code);
+  }
+  return code;
+}
+
+/** 收集当前设备信息（pushToken 待推送通道定论后补，不影响注册主流程） */
+export function collectDeviceInfo(): PushDeviceInfo {
+  return {
+    deviceCode: getDeviceCode(),
+    deviceName: navigator.userAgent.slice(0, 120),
+    platform: detectPlatform(),
+  };
+}
+
+/** 本机是否标记为已注册（UI 初值用；后端才是权威） */
+export function isDeviceRegisteredLocally(): boolean {
+  return localStorage.getItem(DEVICE_REGISTERED_KEY) === '1';
+}
+
+export interface DeviceOpResult {
+  ok: boolean;
+  reason?: string; // ok=false 时的可读原因（含排查指引）
+}
+
+function deviceErrText(err: any, op: string): string {
+  const status = err?.response?.status;
+  if (status === 404)
+    return `推送设备端点返回 404：后端未实现 /Notify/RegisterDevice（或目标工程未启用移动端推送）。`;
+  if (status) return `推送设备${op}失败：端点返回 ${status}。`;
+  return `推送设备${op}失败：${err?.message ?? '网络错误'}`;
+}
+
+/** 注册本设备到推送通道（幂等：同 deviceCode 重复注册由后端按唯一键处理） */
+export async function registerPushDevice(info: PushDeviceInfo = collectDeviceInfo()): Promise<DeviceOpResult> {
+  if (!NOTIFY_DEVICE_REGISTER_URL) {
+    return { ok: false, reason: '推送设备功能未启用（api/notify.ts 的 NOTIFY_DEVICE_REGISTER_URL = null）。' };
+  }
+  try {
+    await http.post(NOTIFY_DEVICE_REGISTER_URL, info);
+    localStorage.setItem(DEVICE_REGISTERED_KEY, '1');
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, reason: deviceErrText(err, '注册') };
+  }
+}
+
+/** 注销本设备。deviceCode 保留不删（见上注释），只清「已注册」标记 */
+export async function unregisterPushDevice(deviceCode: string = getDeviceCode()): Promise<DeviceOpResult> {
+  try {
+    await http.post(NOTIFY_DEVICE_UNREGISTER_URL, { deviceCode });
+    localStorage.removeItem(DEVICE_REGISTERED_KEY);
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, reason: deviceErrText(err, '注销') };
+  }
+}

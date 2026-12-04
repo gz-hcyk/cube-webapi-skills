@@ -61,6 +61,32 @@
         </template>
       </t-table>
     </t-card>
+
+    <!-- F-04：移动端推送设备注册/注销。端点常量置 null 时整卡隐藏 -->
+    <t-card v-if="pushEnabled" :bordered="false" class="nc-push">
+      <div class="nc-push__row">
+        <div class="nc-push__info">
+          <div class="nc-push__title">
+            <span>{{ $t('移动端推送设备') }}</span>
+            <t-tag :theme="pushRegistered ? 'success' : 'default'" size="small">
+              {{ pushRegistered ? $t('已注册') : $t('未注册') }}
+            </t-tag>
+          </div>
+          <p class="nc-push__desc">
+            {{
+              pushRegistered
+                ? $t('设备码：{p1}。本机已加入推送通道，管理员发布的通知可送达此设备', { p1: deviceCode })
+                : $t('注册当前设备后，管理员发布的通知可通过推送通道送达本机（浏览器 / PWA）')
+            }}
+          </p>
+          <p v-if="pushWarn" class="nc-push__warn">{{ pushWarn }}</p>
+        </div>
+        <t-button v-if="!pushRegistered" theme="primary" :loading="pushBusy" @click="onRegisterDevice">
+          {{ $t('注册本设备') }}
+        </t-button>
+        <t-button v-else variant="outline" :loading="pushBusy" @click="onUnregisterDevice">{{ $t('注销设备') }}</t-button>
+      </div>
+    </t-card>
   </div>
 </template>
 
@@ -68,8 +94,19 @@
 import { t } from '@/locales';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next';
-import { deleteNotify, fetchNotifyPage, markNotifyRead, type NotifyMessage } from '@/api/notify';
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
+import {
+  collectDeviceInfo,
+  deleteNotify,
+  fetchNotifyPage,
+  getDeviceCode,
+  isDeviceRegisteredLocally,
+  markNotifyRead,
+  NOTIFY_DEVICE_REGISTER_URL,
+  registerPushDevice,
+  unregisterPushDevice,
+  type NotifyMessage,
+} from '@/api/notify';
 import dayjs from 'dayjs';
 
 const router = useRouter();
@@ -171,6 +208,50 @@ async function onDeleteSelected() {
   reload();
 }
 
+/* --------------------------- F-04：推送设备注册/注销 --------------------------- */
+const pushEnabled = !!NOTIFY_DEVICE_REGISTER_URL;
+const pushBusy = ref(false);
+const pushRegistered = ref(isDeviceRegisteredLocally());
+const pushWarn = ref('');
+const deviceCode = ref(getDeviceCode());
+
+function onRegisterDevice() {
+  pushBusy.value = true;
+  registerPushDevice(collectDeviceInfo()).then((r) => {
+    pushBusy.value = false;
+    if (!r.ok) {
+      pushWarn.value = r.reason ?? '';
+      return;
+    }
+    pushRegistered.value = true;
+    pushWarn.value = '';
+    MessagePlugin.success(t('注册成功，本设备已加入推送通道'));
+  });
+}
+
+function onUnregisterDevice() {
+  const dialog = DialogPlugin.confirm({
+    header: t('注销确认'),
+    body: t('确认注销本设备的推送接收？注销后不再收到推送通知'),
+    confirmBtn: { content: t('注销'), theme: 'danger' },
+    cancelBtn: t('取消'),
+    onConfirm: () => {
+      dialog.destroy();
+      pushBusy.value = true;
+      unregisterPushDevice(deviceCode.value).then((r) => {
+        pushBusy.value = false;
+        if (!r.ok) {
+          pushWarn.value = r.reason ?? '';
+          return;
+        }
+        pushRegistered.value = false;
+        pushWarn.value = '';
+        MessagePlugin.success(t('已注销本设备'));
+      });
+    },
+  });
+}
+
 onMounted(reload);
 </script>
 
@@ -188,4 +269,29 @@ onMounted(reload);
 .f-cat { width: 140px; }
 .nc-alert { margin-bottom: 12px; }
 .nc-content.unread { font-weight: 600; }
+/* F-04 推送设备卡片（窄屏折行：flex-wrap 保按钮可换行） */
+.nc-push { margin-top: 14px; }
+.nc-push__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.nc-push__info { flex: 1; min-width: 0; }
+.nc-push__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.nc-push__desc {
+  margin: 6px 0 0;
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
+}
+.nc-push__warn {
+  margin: 6px 0 0;
+  color: var(--td-error-color);
+  font-size: 12px;
+}
 </style>
