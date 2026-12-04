@@ -258,6 +258,10 @@ function attachInterceptors(instance: AxiosInstance) {
     if (tenantCode) config.headers.set('X-Tenant', tenantCode)
     const tenantId = getTenant()
     if (tenantId) config.headers.set('X-Tenant-Id', tenantId)
+    // B-07：Accept-Language 实时取 localStorage（键值常量权威在 locales/index.ts；
+    // 这里不用 import 它 —— api 层对 locales 保持零依赖，避免启动时序耦合）
+    const locale = localStorage.getItem('tdesign-starter-locale')
+    if (locale) config.headers.set('Accept-Language', locale.replace('_', '-'))
     return config
   })
 

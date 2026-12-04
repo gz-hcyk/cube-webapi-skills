@@ -33,11 +33,7 @@
                 <template #prefix-icon><t-icon name="search" /></template>
               </t-input>
               <TenantSwitcher compact />
-              <t-tooltip content="通知">
-                <t-button theme="default" shape="square" variant="text">
-                  <t-icon name="notification" />
-                </t-button>
-              </t-tooltip>
+              <NotifyBell />
               <t-dropdown :options="userMenu" @click="onUserMenu" trigger="click">
                 <div class="topbar-user">
                   <t-avatar size="28px" class="avatar-btn">{{ initial }}</t-avatar>
@@ -65,11 +61,7 @@
         </t-input>
         <div class="top-actions">
           <TenantSwitcher compact />
-          <t-tooltip content="通知">
-            <t-button theme="default" shape="square" variant="text">
-              <t-icon name="notification" />
-            </t-button>
-          </t-tooltip>
+          <NotifyBell />
           <t-dropdown :options="userMenu" @click="onUserMenu" trigger="click">
             <div class="topbar-user">
               <t-avatar size="28px" class="avatar-btn">{{ initial }}</t-avatar>
@@ -108,6 +100,7 @@ import { useRoute, useRouter } from 'vue-router';
 // 此处不再内联 t-select：历史实现把租户选项硬编码在布局里，换项目必须改布局，
 // 且切换只改本地头、不调服务端——属「界面切了数据没切」的典型缺陷。
 import TenantSwitcher from '@/components/cube/TenantSwitcher.vue';
+import NotifyBell from '@/components/cube/NotifyBell.vue';
 import TabBar from '@/components/cube/TabBar.vue';
 import { pageReloadKey } from '@/utils/pageReload';
 // TDesign 事件回调类型从包根导入：t-select 的 @change 是 `(value: SelectValue<SelectOption>)`。

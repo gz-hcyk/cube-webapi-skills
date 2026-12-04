@@ -15,6 +15,7 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { useAuthStore, type LoginConfig } from '@/stores/auth';
+import { sanitizeHtml } from '@/utils/sanitize';
 
 const props = withDefaults(
   defineProps<{
@@ -100,7 +101,7 @@ onMounted(async () => {
         <h3>{{ heading }}</h3>
         <div v-if="subheading" class="sub">{{ subheading }}</div>
         <slot :config="config" />
-        <div v-if="config.copyright" class="copyright" v-html="config.copyright" />
+        <div v-if="config.copyright" class="copyright" v-html="sanitizeHtml(config.copyright)" />
         <a
           v-if="config.registration"
           class="beian"

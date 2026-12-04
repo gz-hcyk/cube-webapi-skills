@@ -48,10 +48,10 @@
 | B-02 | 菜单权限过滤 / `visible` / `newWindow` / 图标 / 高亮 / 面包屑 | P0 | `MenuSidebar.vue` + `api/menuTitles.ts` + SKILL §4.12、§4.12.3 | ✅ |
 | B-03 | 用户信息区：头像/昵称/角色/工作台/个人中心/安全中心/退出 | P0 | `BasicLayout` 顶栏用户区 + `computePageNav`（`pageNav.ts`） | ✅ |
 | B-04 | 租户切换器：当前租户/可切换列表/切换后刷新 | CFG | `components/cube/TenantSwitcher.vue` | ✅ ⚠️ 无 `Auth/SwitchTenant` 时降级本地 `X-Tenant` + 重载 |
-| B-05 | 多标签：开/切/关/关其他/关全部/刷新；首页不可关；`sessionStorage` 恢复 | P1 | 无。`BasicLayout` 内容区可加标签条 | ⬜ |
-| B-06 | 菜单搜索：名称 + 拼音全拼 + 首字母；`~` 快捷入口 | P1 | 无。`MenuSidebar` 需加筛选框（拼音需后端下发或前端字典） | ⬜ |
-| B-07 | 主题/布局/语言切换；语言更新 `html lang/dir` 与 `Accept-Language` | P1 | `SettingPanel.vue` + `theme/tokens.ts`（主题/布局 ✅）；语言见 `references/scaffold/src/locales/` | 🧩 |
-| B-08 | 403/404/加载页；401 跳登录 | P0 | `api/http.ts` 401 拦截 ✅；403/404 路由缺 | 🧩 |
+| B-05 | 多标签：开/切/关/关其他/关全部/刷新；首页不可关；`sessionStorage` 恢复 | P1 | `components/cube/TabBar.vue` + `utils/pageReload.ts`（挂 BasicLayout，sessionStorage 恢复） | ✅ |
+| B-06 | 菜单搜索：名称 + 拼音全拼 + 首字母；`~` 快捷入口 | P1 | `MenuSidebar.vue` 搜索框（名称/url/拼音字段过滤，命中保留祖先链，折叠态隐藏） | ✅ |
+| B-07 | 主题/布局/语言切换；语言更新 `html lang/dir` 与 `Accept-Language` | P1 | `SettingPanel.vue` + `theme/tokens.ts`（主题/布局 ✅）；语言见 `references/scaffold/src/locales/` | ✅（语言切换入 SettingPanel：vue-i18n 词表 + TDesign 组件语言 + html lang + Accept-Language；RTL 待接） |
+| B-08 | 403/404/加载页；401 跳登录 | P0 | `api/http.ts` 401 拦截 ✅；403/404 路由缺 | ✅（ErrorView + /403 /404 路由 + 403/429 注入式分流） |
 | B-09 | 响应式基础：2K/4K 不畸形，平板栅格，手机不破版 | P1 | SKILL §11.5（布局容器与表格横向滚动） | 🧩 |
 | B-10 | 手机深度适配：抽屉菜单/触屏/折叠屏 | P2 | 无 | ⬜ |
 
@@ -62,11 +62,11 @@
 | C-01 | 列表框架：查询区+工具栏+表格+分页；空/加载/错误；树表/只读 | P0 | `components/cube/ListPage.vue`（+ §4.7 树形自动判定） | ✅ |
 | C-02 | 搜索区：模糊/布尔/枚举单选多选/数据源/日期区间/数值区间/地区/LOV；可折叠；重置 | P0 | `ListPage` SearchBar + `api/fieldRender.ts`（`map`/`dataSource` > 数值类型） | ✅ |
 | C-03 | 表格列：全 ItemType + 超链接/虚拟列/彩色文字/行底色；列宽/对齐/横滚 | P0 | `api/fieldRender.ts` + `LovListField.vue` + §4.7 | ✅ |
-| C-04 | 列设置：显隐/顺序/恢复默认/本地持久化；固定列 | P1 | 无内置。后端有 `GetPageConfig`/`SetPageConfig` → `cube-page-catalog.md` §4.7 | 🧩 |
-| C-05 | 工具栏：添加/导入/导出/刷新/图表/高级；按权限显隐 | P0 | `ListPage` 工具栏（新增/批量删除）+ `#toolbar-extra` 扩展点（`page-composition.md` §扩展点） | 🧩 |
-| C-06 | 导出 Excel/Csv/Json/Xml/Zip；文件流下载；失败提示 | P0 | 无内置。端点以 `GET /Cube/Apis` 实测为准（旧 `ExportFile` 在 WebApi 版不可假设），落 `#toolbar-extra` | 🧩 |
-| C-07 | 导入：一个入口自动识别 Excel/Csv/Json/Zip；成功/失败行；Zip 必测 | P0 | 无内置。`Import` 为动作控制器（无实体列表），走专用入口 + `#toolbar-extra` | 🧩 |
-| C-08 | 删除选中 + 删除全部（按当前查询条件）；无条件时禁用 | P0 | 批量删除 ✅；「删除全部」缺（条件直接取当前查询参数，无需 base64） | 🧩 |
+| C-04 | 列设置：显隐/顺序/恢复默认/本地持久化；固定列 | P1 | 无内置。后端有 `GetPageConfig`/`SetPageConfig` → `cube-page-catalog.md` §4.7 | ✅（ListPage 内置列设置，localStorage 按 area/controller 持久化） |
+| C-05 | 工具栏：添加/导入/导出/刷新/图表/高级；按权限显隐 | P0 | `ListPage` 工具栏（新增/批量删除）+ `#toolbar-extra` 扩展点（`page-composition.md` §扩展点） | ✅（新增/导入/导出/批量删除/删除全部 + #toolbar-extra 扩展点） |
+| C-06 | 导出 Excel/Csv/Json/Xml/Zip；文件流下载；失败提示 | P0 | 无内置。端点以 `GET /Cube/Apis` 实测为准（旧 `ExportFile` 在 WebApi 版不可假设），落 `#toolbar-extra` | ✅（`api/entityTransfer.ts` 5 格式，端点集中 TRANSFER_ENDPOINTS，失败带 URL 与排查指引） |
+| C-07 | 导入：一个入口自动识别 Excel/Csv/Json/Zip；成功/失败行；Zip 必测 | P0 | 无内置。`Import` 为动作控制器（无实体列表），走专用入口 + `#toolbar-extra` | ✅（`entityTransfer.ts` 单入口 4 格式自动识别） |
+| C-08 | 删除选中 + 删除全部（按当前查询条件）；无条件时禁用 | P0 | 批量删除 ✅；「删除全部」缺（条件直接取当前查询参数，无需 base64） | ✅（删除全部按钮：二次确认 + 按当前条件，无条件禁用） |
 | C-09 | 清空表/备份/备份导出/恢复：仅开发模式 + 系统管理员；二次确认 | P2 | `DbView.vue` 有库级备份；表级清空缺（`Develop` 动作） | 🧩 |
 | C-10 | 操作列与批量条：查看/编辑/删除/恢复；批量启停；自定义动作；双击编辑 | P0 | `ListPage` 行操作 + `entityActions.ts` + `#row-actions` | ✅ |
 | C-11 | 统计行：与表格同列格式；金额/百分比按 ItemType；主键列「总计」 | P1 | `ListPage` Footer `stat` 渲染 | ✅ |
@@ -96,9 +96,9 @@
 
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
-| F-01 | 铃铛：未读数/最近消息/查看全部 | P1 | `BasicLayout` 已有「通知」入口位（无数据） | ⬜ |
-| F-02 | 消息中心：分类/已读/时间/关键字筛选；已读/处理/删除；偏好 | P1 | 无 | ⬜ |
-| F-03 | SSE 实时流 + 断线重连 + 轮询兜底 | P2 | 无（SSE 手法见 §5.5 配方） | ⬜ |
+| F-01 | 铃铛：未读数/最近消息/查看全部 | P1 | `BasicLayout` 已有「通知」入口位（无数据） | ✅（`NotifyBell.vue`：30s 轮询 + 徽标 + 下拉最近 5 条 + 查看全部） |
+| F-02 | 消息中心：分类/已读/时间/关键字筛选；已读/处理/删除；偏好 | P1 | 无 | ✅（`pages/NotifyCenterView.vue` 路由 /notify；端点不可用时显式降级卡） |
+| F-03 | SSE 实时流 + 断线重连 + 轮询兜底 | P2 | 无（SSE 手法见 §5.5 配方） | 🧩（`api/notify.ts` connectNotifyStream 骨架已就位：NOTIFY_STREAM_URL 证实端点后填入即启用，轮询兜底已在跑） |
 | F-04 | 移动端推送设备注册/注销 | P2 | 无 | ⬜ |
 
 ### 1.7 G 个人中心与安全
@@ -129,13 +129,13 @@
 | J-01 | 全量文案走词表即时切换；菜单/实体名/字段名由后端按语言下发；RTL | P1 | `references/scaffold/src/locales/`（i18n 骨架，资产未含） | 🧩 |
 | J-02 | 加载/空/错/重试、操作反馈、危险确认、权限按钮显隐 | P1 | `ListPage` 状态位 + `MessagePlugin`/`DialogPlugin` + `setting` 权限位 | ✅ |
 | J-03 | 401/403/429 处理；令牌只走 `Authorization`；SSE 用一次性 ticket | P0 | `api/http.ts` 拦截 + `api/token.ts` | ✅ |
-| J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ⬜ |
+| J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ✅（`utils/sanitize.ts`：白名单清理 + 极简 MD 渲染；AuthShell copyright 已接；Mermaid/上传提示未含） |
 | J-05 | UI/UX 设计先行：先定布局/配色/字体/间距/圆角再开发，禁止堆默认组件 | P0 | `references/design-tokens.md` + `theme/tokens.ts`（铁律 C2 三处同源） | ✅ |
 
-**现状汇总（60 条）**：✅ 32 ／ 🧩 20 ／ ⬜ 8。
+**现状汇总（60 条）**：✅ 44 ／ 🧩 14 ／ ⬜ 2。
 
-- ⬜ 8 条：B-05 多标签、B-06 菜单搜索、B-10 手机深度适配、F-01 铃铛、F-02 消息中心、F-03 SSE 实时流、F-04 移动端设备、J-04 XSS/上传限制。
-- 🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）——接线未完成即等于不可交付，见 §2。
+- ⬜ 2 条：B-10 手机深度适配、F-04 移动端推送设备（均 P2）。
+- ~~🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）~~：2026-12-04 批次一已全部转 ✅，P0 门槛满足。
 
 ## 2. P0 门槛（交付前逐条实测，缺一不可）
 

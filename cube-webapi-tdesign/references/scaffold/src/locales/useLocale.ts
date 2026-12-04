@@ -18,6 +18,9 @@ export function useLocale() {
     const validLang = supportedLocales.includes(lang as SupportedLocale) ? (lang as SupportedLocale) : 'zh_CN';
     locale.value = validLang;
     storedLocale.value = validLang;
+    // B-07：语言切换要同步两处 —— <html lang>（SEO/读屏/RTL 前提）与后续请求头。
+    // Accept-Language 在 http.ts 拦截器里按 localStorage 实时读取（避免 api 层反向依赖本模块）。
+    document.documentElement.lang = validLang.replace('_', '-');
   };
 
   const getComponentsLocale = computed(() => {

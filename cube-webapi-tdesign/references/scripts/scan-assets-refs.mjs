@@ -103,7 +103,7 @@ for (const f of files) {
 // （2026-09-13 scaffold 换代 `-temp all` 后为 **24 件**：工程外壳 3 + DEV 验证页 1 +
 //   `all` 模板保留的上游基础设施 20，恒不在 core 内，属预期；清单见 tri-diff.mjs 的
 //   SCAFFOLD_ONLY_EXPECTED 表）
-const EXPECTED_SCAFFOLD_ONLY = 24
+const EXPECTED_SCAFFOLD_ONLY = 20
 let scaffoldOnly = 0
 for (const f of files) {
   const r = rel(f)
@@ -112,7 +112,8 @@ for (const f of files) {
   if (!existsSync(join(ROOT, 'assets/core', m[1]))) scaffoldOnly++
 }
 lines.push(`  core/scaffold 差异数: ${diffCnt}`)
-lines.push(`  scaffold 独有（预期 ${EXPECTED_SCAFFOLD_ONLY} 件：工程外壳 3 + DEV 页 1 + all 上游基础设施 20）: ${scaffoldOnly}`)
+lines.push(`  scaffold 独有（预期 ${EXPECTED_SCAFFOLD_ONLY} 件：工程外壳 3 + DEV 页 1 + 上游基础设施 16）: ${scaffoldOnly}`)
+lines.push(`  （2026-12-04：locales 4 件——index/useLocale/双语词表——纳入 assets 白名单，服务 B-07 语言切换）`)
 if (scaffoldOnly !== EXPECTED_SCAFFOLD_ONLY) {
   lines.push(`  ! scaffold 独有件数非 ${EXPECTED_SCAFFOLD_ONLY} —— 用 tri-diff.mjs 复查四根构成（SCAFFOLD_ONLY_EXPECTED 表）`)
 }

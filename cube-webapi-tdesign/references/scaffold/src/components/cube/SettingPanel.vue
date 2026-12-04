@@ -105,6 +105,18 @@
         </t-radio-group>
       </section>
 
+      <!-- 界面语言（B-07）：即时切换词表 + TDesign 组件语言；<html lang> 与 Accept-Language 由 useLocale/http 同步 -->
+      <section class="sp-section">
+        <div class="sp-title">界面语言</div>
+        <t-radio-group
+          :value="locale"
+          variant="default-filled"
+          @change="onLocaleChange"
+        >
+          <t-radio-button v-for="l in langOptions" :key="l.value" :value="l.value">{{ l.label }}</t-radio-button>
+        </t-radio-group>
+      </section>
+
       <t-button theme="default" block class="sp-reset" @click="setting.reset()">
         <template #icon><t-icon name="rollback" /></template>
         恢复默认
@@ -120,9 +132,23 @@ import { ref, computed } from 'vue';
 // 必须显式收窄回本项目的 'side' | 'top' 与 boolean，否则参数逆变检查失败 → TS2322。
 import type { RadioValue, SwitchValue } from 'tdesign-vue-next';
 import { useSettingStore, type LayoutMode } from '@/stores/setting';
+import { useLocale } from '@/locales/useLocale';
+import { languageList } from '@/locales';
 
 const setting = useSettingStore();
 const visible = ref(false);
+const { locale, changeLocale } = useLocale();
+
+// DropdownOption.value 是宽类型（string|number|object|undefined），radio 需要窄类型 → 收窄一次
+const langOptions = computed(() =>
+  languageList.value.map((l) => ({ label: String(l.content ?? ''), value: String(l.value ?? '') })),
+);
+
+// B-07：语言切换（主题/布局已在上方区块；语言在此处）。
+// changeLocale 内部同步 <html lang>；后续请求的 Accept-Language 由 http.ts 拦截器实时读取。
+function onLocaleChange(v: RadioValue) {
+  changeLocale(String(v));
+}
 
 // 品牌主色预设：政务蓝为默认并置首，其余沿用 TDesign Starter 官方色板
 const brandPresets = [

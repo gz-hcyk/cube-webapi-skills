@@ -47,6 +47,11 @@ const getInitialLocale = (): SupportedLocale => {
 
 const initialLocale = getInitialLocale();
 
+// B-07：首屏即同步 <html lang>（刷新后不从 SettingPanel 走，也要保证读屏器拿到正确语言）
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = initialLocale.replace('_', '-');
+}
+
 export const i18n = createI18n({
   legacy: false,
   locale: initialLocale,

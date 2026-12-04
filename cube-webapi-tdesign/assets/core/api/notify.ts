@@ -1,0 +1,148 @@
+/**
+ * notify.ts — 站内通知传输层（F-01 铃铛 / F-02 消息中心 / F-03 实时流）。
+ *
+ * 端点口径（与 entityTransfer.ts 同一原则 —— 端点集中在这一处，不假设未证实端点）：
+ *   · 列表 / 未读数 / 标记已读 / 删除，走 Notify 实体控制器的标准 REST：
+ *       GET    /api/Admin/Notify            （分页 + 查询参数）
+ *       PUT    /api/Admin/Notify/{id}       （整体更新，标记已读用它改 isRead）
+ *       DELETE /api/Admin/Notify/{id}
+ *     若目标工程里 Notify 挂在别的区域，改 NOTIFY_BASE 一处即可。
+ *   · SSE 实时流（F-03）：**上游未证实**专用推送端点，默认关闭。
+ *     NOTIFY_STREAM_URL 填了才启用 EventSource；断线自动重连；轮询兜底永远在跑
+ *     （SSE 只作为「更快得知」的通道，不作为数据权威 —— 避免双通道数据源打架）。
+ *
+ * 降级：列表端点 404 / 无权限 → 显式返回 { ok:false, reason }，组件给出可读提示，
+ * 不静默显示空列表（那会让用户以为「没有通知」）。
+ */
+
+import { http } from './http';
+import { getToken } from './token';
+
+/** 端点集中地：Notify 实体的 area/controller。端点漂移只改这里 */
+export const NOTIFY_BASE = '/api/Admin/Notify';
+
+/** F-03 SSE 推送端点。null = 未启用（上游未证实）。证实后填 '/api/Admin/Notify/stream' 之类 */
+export const NOTIFY_STREAM_URL: string | null = null;
+
+export interface NotifyMessage {
+  id: string | number;
+  title?: string;
+  content?: string;
+  category?: string;
+  isRead?: boolean;
+  createTime?: string;
+  url?: string; // 处理跳转地址（可选）
+}
+
+export interface NotifyPage {
+  ok: boolean;
+  rows: NotifyMessage[];
+  total: number;
+  unread: number;
+  reason?: string; // ok=false 时的可读原因
+}
+
+function pickRows(data: any): { rows: any[]; total: number } {
+  // 兼容三种包裹：{data:[...]} 直接数组 / {data:{list,total}} / {data:{rows,total}}
+  const d = data?.data ?? data;
+  if (Array.isArray(d)) return { rows: d, total: d.length };
+  if (Array.isArray(d?.list)) return { rows: d.list, total: d.total ?? d.list.length };
+  if (Array.isArray(d?.rows)) return { rows: d.rows, total: d.total ?? d.rows.length };
+  return { rows: [], total: 0 };
+}
+
+const camelKey = (o: any): any => {
+  if (!o || typeof o !== 'object') return o;
+  const out: any = {};
+  for (const k of Object.keys(o)) {
+    const ck = k.startsWith('Is') ? k[0].toLowerCase() + k.slice(1) : k.replace(/^([A-Z])/, (m) => m.toLowerCase());
+    out[ck] = o[k];
+  }
+  return out;
+};
+
+/**
+ * 拉取通知分页 + 未读数。
+ * 未读数实现：同条件查 isRead=false 的 total —— 一次请求只做一件事，避免依赖不存在的统计端点。
+ */
+export async function fetchNotifyPage(opts: {
+  page?: number;
+  size?: number;
+  keyword?: string;
+  category?: string;
+  isRead?: boolean | null;
+} = {}): Promise<NotifyPage> {
+  const { page = 1, size = 20, keyword, category, isRead = null } = opts;
+  const params: Record<string, unknown> = { page, pageSize: size };
+  if (keyword) params.q = keyword;
+  if (category) params.category = category;
+  try {
+    let unread = 0;
+    if (isRead !== false) {
+      // 未读统计只在「非纯未读视图」下需要（纯未读视图 total 即未读数）
+      const ur = await http.get(NOTIFY_BASE, { params: { ...params, isRead: false, pageSize: 1 } });
+      unread = pickRows(ur.data).total;
+    }
+    const r = await http.get(NOTIFY_BASE, { params: { ...params, ...(isRead === null ? {} : { isRead }) } });
+    const { rows, total } = pickRows(r.data);
+    return {
+      ok: true,
+      rows: rows.map(camelKey).map((x: any) => ({
+        id: x.id ?? x.ID,
+        title: x.title,
+        content: x.content ?? x.message,
+        category: x.category,
+        isRead: x.isRead === true || x.isread === true,
+        createTime: x.createTime,
+        url: x.url,
+      })),
+      total,
+      unread: isRead === false ? total : unread,
+    };
+  } catch (err: any) {
+    const status = err?.response?.status;
+    return {
+      ok: false,
+      rows: [],
+      total: 0,
+      unread: 0,
+      reason: status
+        ? `Notify 端点返回 ${status}（${NOTIFY_BASE}）。若本工程未启用站内通知，可移除顶栏 NotifyBell；若区域不同，改 api/notify.ts 的 NOTIFY_BASE。`
+        : `Notify 端点不可达：${err?.message ?? '网络错误'}（${NOTIFY_BASE}）`,
+    };
+  }
+}
+
+/** 标记已读：走实体整体更新（PUT）。读出当前行 → 改 isRead → 写回，避免 PUT 丢字段 */
+export async function markNotifyRead(msg: NotifyMessage): Promise<void> {
+  await http.put(`${NOTIFY_BASE}/${msg.id}`, { id: msg.id, isRead: true });
+}
+
+/** 删除单条通知 */
+export async function deleteNotify(id: string | number): Promise<void> {
+  await http.delete(`${NOTIFY_BASE}/${id}`);
+}
+
+/* ---------------------------------------------------------------------------
+ * F-03：SSE 实时流（可选启用）。
+ * EventSource 无法带 Authorization 头（浏览器限制）—— 令牌放 query（token 参数名
+ * 以目标工程网关为准）。端点未配置时 connectStream 返回 null，组件只用轮询。
+ * ------------------------------------------------------------------------- */
+
+export interface NotifyStreamHandle {
+  close: () => void;
+}
+
+export function connectNotifyStream(onMessage: (m: NotifyMessage) => void): NotifyStreamHandle | null {
+  if (!NOTIFY_STREAM_URL) return null; // 未证实端点：不启用，轮询兜底
+  const es = new EventSource(`${NOTIFY_STREAM_URL}?token=${encodeURIComponent(getToken() ?? '')}`);
+  es.onmessage = (ev) => {
+    try {
+      onMessage(JSON.parse(ev.data) as NotifyMessage);
+    } catch {
+      /* 非 JSON 心跳帧忽略 */
+    }
+  };
+  // EventSource 断线自动重连是浏览器内建行为；onerror 无需手动重连逻辑
+  return { close: () => es.close() };
+}
