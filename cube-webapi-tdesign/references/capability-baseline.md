@@ -52,7 +52,7 @@
 | B-06 | 菜单搜索：名称 + 拼音全拼 + 首字母；`~` 快捷入口 | P1 | `MenuSidebar.vue` 搜索框（名称/url/拼音字段过滤，命中保留祖先链，折叠态隐藏） | ✅ |
 | B-07 | 主题/布局/语言切换；语言更新 `html lang/dir` 与 `Accept-Language` | P1 | `SettingPanel.vue` + `theme/tokens.ts`（主题/布局 ✅）；语言见 `references/scaffold/src/locales/` | ✅（语言切换入 SettingPanel：vue-i18n 词表 + TDesign 组件语言 + html lang + Accept-Language；RTL 待接） |
 | B-08 | 403/404/加载页；401 跳登录 | P0 | `api/http.ts` 401 拦截 ✅；403/404 路由缺 | ✅（ErrorView + /403 /404 路由 + 403/429 注入式分流） |
-| B-09 | 响应式基础：2K/4K 不畸形，平板栅格，手机不破版 | P1 | SKILL §11.5（布局容器与表格横向滚动） | 🧩 |
+| B-09 | 响应式基础：2K/4K 不畸形，平板栅格，手机不破版 | P1 | SKILL §11.5（布局容器与表格横向滚动） | ✅（BasicLayout matchMedia 断点：1279 折侧栏/隐搜索，767 收内边距；CSS/JS 断点同步注释） |
 | B-10 | 手机深度适配：抽屉菜单/触屏/折叠屏 | P2 | 无 | ⬜ |
 
 ### 1.3 C 列表页
@@ -89,8 +89,8 @@
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
 | E-01 | 工作台：KPI/内容卡/监控曲线/快捷入口/个人信息/系统信息 | P1 | `pages/DashboardView.vue` + `ServerInfoView.vue` | ✅ |
-| E-02 | 卡片布局：拖动排序/隐藏恢复/保存重置 | P1 | `WidgetBoardView.vue` + `GetWidgetLayout`/`SaveWidgetLayout` | 🧩 |
-| E-03 | AI 诊断入口（管理员）+ SSE 展示 | P2 | `cube-page-catalog.md` §5.5 配方（`/api/Admin/Index/AiDiagnose`） | 🧩 |
+| E-02 | 卡片布局：拖动排序/隐藏恢复/保存重置 | P1 | `WidgetBoardView.vue` + `GetWidgetLayout`/`SaveWidgetLayout` | ✅（部件板 HTML5 拖拽：组头拖组序、卡片段内拖部件序，复用 SaveGroupOrder/SaveGroupItemOrder；跨组拖拽显式拒绝——无对应端点） |
+| E-03 | AI 诊断入口（管理员）+ SSE 展示 | P2 | `cube-page-catalog.md` §5.5 配方（`/api/Admin/Index/AiDiagnose`） | ✅（ServerInfoView AI 诊断按钮 + 结果弹窗；管理员不自证，403 显式转述；api/ai.ts 端点集中） |
 
 ### 1.6 F 通知
 
@@ -115,7 +115,7 @@
 |---|---|:--:|---|:--:|
 | H-01 | 通用实体页：列表/表单/树表/只读，全按 `GetPage` 渲染 | P1 | `pages/EntityPage.vue` + `ListPage` | ✅ |
 | H-02 | 角色权限树：菜单树 + 权限位 + 保存 | P1 | `RoleMenuEditor.vue`（走 Role 实体 `PUT`，非 `SavePermission` 端点） | ✅ |
-| H-03 | 用户角色分配：主角色 + 角色组 | P1 | `FormDialog` 字段渲染（`roleId`/`roleIds` 走映射） | 🧩 |
+| H-03 | 用户角色分配：主角色 + 角色组 | P1 | `FormDialog` 字段渲染（`roleId`/`roleIds` 走映射） | ✅（fieldRender 通用管线已覆盖：xxxID 去 ID 后缀映射 FK 下拉 = 主角色；multipleSelect → multi-select/lov-table-multi = 角色组，零特判） |
 | H-04 | 设置中心：5 个单对象配置 + 4 个列表型配置 | P1 | `ConfigView` ×5 + `pageNav.ts` `settingsNav()` | ✅ |
 | H-05 | 文件管理：浏览/上传/下载/删除/压缩/解压/复制/移动 | P2 | `FileView.vue` | ✅ |
 | H-06 | 数据库/模型/值集/定时作业/工作台部件/通知发送 | P2 | `DbView` ✅、`LovConfigDrawer` ✅、`WidgetBoardView` ✅、`CronJob` 走 ListPage ✅；模型/通知发送缺 | 🧩 |
@@ -125,14 +125,14 @@
 
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
-| I-01 | AI 助手：`Site.features.ai.enabled` 控显隐；SSE 对话；页面上下文；表单桥接 | P2 | `cube-page-catalog.md` §5.5 配方（`/Cube/GetAiConfig`、`/Ai/AiChat`、`/Ai/OperationResult`） | 🧩 |
+| I-01 | AI 助手：`Site.features.ai.enabled` 控显隐；SSE 对话；页面上下文；表单桥接 | P2 | `cube-page-catalog.md` §5.5 配方（`/Cube/GetAiConfig`、`/Ai/AiChat`、`/Ai/OperationResult`） | ✅（AiChatPanel 悬浮球 + 抽屉：GetAiConfig 多键自适应判开关、未启用整球不渲染；fetch-SSE（EventSource 不能带鉴权头）；路由级上下文随消息携带，表单级留 setContext 桥） |
 | J-01 | 全量文案走词表即时切换；菜单/实体名/字段名由后端按语言下发；RTL | P1 | `references/scaffold/src/locales/`（i18n 骨架，资产未含） | 🧩 |
 | J-02 | 加载/空/错/重试、操作反馈、危险确认、权限按钮显隐 | P1 | `ListPage` 状态位 + `MessagePlugin`/`DialogPlugin` + `setting` 权限位 | ✅ |
 | J-03 | 401/403/429 处理；令牌只走 `Authorization`；SSE 用一次性 ticket | P0 | `api/http.ts` 拦截 + `api/token.ts` | ✅ |
 | J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ✅（`utils/sanitize.ts`：白名单清理 + 极简 MD 渲染；AuthShell copyright 已接；Mermaid/上传提示未含） |
 | J-05 | UI/UX 设计先行：先定布局/配色/字体/间距/圆角再开发，禁止堆默认组件 | P0 | `references/design-tokens.md` + `theme/tokens.ts`（铁律 C2 三处同源） | ✅ |
 
-**现状汇总（60 条）**：✅ 47 ／ 🧩 11 ／ ⬜ 2。
+**现状汇总（60 条）**：✅ 52 ／ 🧩 6 ／ ⬜ 2。
 
 - ⬜ 2 条：B-10 手机深度适配、F-04 移动端推送设备（均 P2）。
 - ~~🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）~~：2026-12-04 批次一已全部转 ✅，P0 门槛满足。

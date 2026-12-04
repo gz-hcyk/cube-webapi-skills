@@ -29,7 +29,7 @@
           </template>
           <template #operations>
             <div class="top-actions">
-              <t-input class="top-search" placeholder="搜索设备名称 / 编号 / IP" clearable>
+              <t-input v-if="!isNarrow" class="top-search" placeholder="搜索设备名称 / 编号 / IP" clearable>
                 <template #prefix-icon><t-icon name="search" /></template>
               </t-input>
               <TenantSwitcher compact />
@@ -37,7 +37,7 @@
               <t-dropdown :options="userMenu" @click="onUserMenu" trigger="click">
                 <div class="topbar-user">
                   <t-avatar size="28px" class="avatar-btn">{{ initial }}</t-avatar>
-                  <span class="topbar-user-name">{{ username }}</span>
+                  <span v-if="!isNarrow" class="topbar-user-name">{{ username }}</span>
                   <t-icon name="chevron-down" size="16px" />
                 </div>
               </t-dropdown>
@@ -48,15 +48,15 @@
 
       <!-- 侧边布局：常规顶栏（折叠按钮 + 面包屑 + 搜索 + 操作） -->
       <t-header v-else class="topbar">
-        <t-button theme="default" variant="text" shape="square" @click="toggleCollapsed">
+        <t-button theme="default" variant="text" shape="square" @click="onUserToggleCollapsed">
           <t-icon name="menu-fold" />
         </t-button>
         <div class="crumb-nav">
-          <span>{{ areaLabel }}</span>
-          <t-icon name="chevron-right" />
+          <span v-if="!isPhone">{{ areaLabel }}</span>
+          <t-icon v-if="!isPhone" name="chevron-right" />
           <b>{{ controllerLabel }}</b>
         </div>
-        <t-input class="top-search" placeholder="搜索设备名称 / 编号 / IP" clearable>
+        <t-input v-if="!isNarrow" class="top-search" placeholder="搜索设备名称 / 编号 / IP" clearable>
           <template #prefix-icon><t-icon name="search" /></template>
         </t-input>
         <div class="top-actions">
@@ -65,7 +65,7 @@
           <t-dropdown :options="userMenu" @click="onUserMenu" trigger="click">
             <div class="topbar-user">
               <t-avatar size="28px" class="avatar-btn">{{ initial }}</t-avatar>
-              <span class="topbar-user-name">{{ username }}</span>
+              <span v-if="!isNarrow" class="topbar-user-name">{{ username }}</span>
               <t-icon name="chevron-down" size="16px" />
             </div>
           </t-dropdown>
@@ -90,11 +90,13 @@
       这是「支持暗黑模式」的 UI 唯一入口 —— 不挂载它，暗黑模式就是死代码。
     -->
     <SettingPanel />
+    <!-- AI 助手（I-01）：开关由 /Cube/GetAiConfig 决定，未启用时组件自降级不渲染入口 -->
+    <AiChatPanel />
   </t-layout>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 // 顶栏租户切换：独立组件（内置功能，逻辑见 components/cube/TenantSwitcher.vue）。
 // 此处不再内联 t-select：历史实现把租户选项硬编码在布局里，换项目必须改布局，
@@ -117,6 +119,7 @@ import { getUsernameFromToken } from '@/api/token';
 import { titleOf, areaTitleOf } from '@/api/menuTitles';
 import MenuSidebar from '@/components/cube/MenuSidebar.vue';
 import SettingPanel from '@/components/cube/SettingPanel.vue';
+import AiChatPanel from '@/components/cube/AiChatPanel.vue';
 
 const auth = useAuthStore();
 const setting = useSettingStore();
@@ -159,6 +162,57 @@ const menuTheme = computed<'light' | 'dark'>(() => (setting.mode === 'dark' ? 'd
 function toggleCollapsed() {
   setting.$patch({ collapsed: !setting.collapsed });
 }
+
+/* ----------------------------- 响应式（B-09） -----------------------------
+ * 断点纪律（一套断点全布局共用，写死在此处避免散落）：
+ *   ≥1920px  宽屏：原样（2K/4K 不拉伸变形 —— 表格/表单本身自适应宽度，无 max-width 强掰）
+ *   <1280px  中屏：隐藏顶栏搜索框（平板横竖屏切换的常见宽度），用户名只留头像
+ *   <1024px  窄屏：侧栏自动折叠为图标态（用户手动展开后本次窗口内不再强折）
+ *   <768px   手机：内容区内边距收窄、面包屑只留末段
+ * 侦听用 matchMedia（SSR 安全、无 resize 抖动节流问题）。
+ */
+const isNarrow = ref(false);
+const isPhone = ref(false);
+let mqTablet: MediaQueryList | null = null;
+let mqPhone: MediaQueryList | null = null;
+/** 用户在窄屏下手动展开过侧栏 → 本窗口内不再自动折叠 */
+let userExpandedInNarrow = false;
+
+function applyBreakpoints() {
+  isNarrow.value = !!mqTablet?.matches;
+  isPhone.value = !!mqPhone?.matches;
+  if (isNarrow.value && !userExpandedInNarrow && !setting.collapsed) {
+    setting.$patch({ collapsed: true });
+  }
+}
+
+function onTabletMq(e: MediaQueryListEvent) {
+  isNarrow.value = e.matches;
+  if (e.matches) {
+    // 进入窄屏：自动折叠；用户随后手动展开则尊重（本次窗口内不再强折）
+    if (!setting.collapsed) setting.$patch({ collapsed: true });
+  } else if (userExpandedInNarrow) {
+    userExpandedInNarrow = false;
+  }
+}
+
+function onUserToggleCollapsed() {
+  // 侧栏折叠按钮走这里：窄屏下手动展开要被记住
+  if (isNarrow.value && setting.collapsed) userExpandedInNarrow = true;
+  toggleCollapsed();
+}
+
+onMounted(() => {
+  mqTablet = window.matchMedia('(max-width: 1279px)');
+  mqPhone = window.matchMedia('(max-width: 767px)');
+  mqTablet.addEventListener('change', onTabletMq);
+  mqPhone.addEventListener('change', applyBreakpoints);
+  applyBreakpoints();
+});
+onBeforeUnmount(() => {
+  mqTablet?.removeEventListener('change', onTabletMq);
+  mqPhone?.removeEventListener('change', applyBreakpoints);
+});
 
 /**
  * 后端菜单 url → 前端路由。
@@ -284,4 +338,18 @@ function onUserMenu(d: DropdownClickValue) {
 /* 侧边栏折叠态：仅显示 logo 与头像，隐藏文字 */
 .side.collapsed .side-brand { justify-content: center; padding: 0; }
 .side.collapsed .side-brand b { display: none; }
+
+/* ----------------------------- 响应式（B-09） -----------------------------
+ * 断点与脚本层 matchMedia 一致（1279/767）：JS 管「组件级显隐/折叠」，
+ * CSS 管「间距/字号收缩」。两处断点数字必须同步改。
+ * 2K/4K 不做 max-width 强掰：表格与表单本身自适应宽度，硬限宽反而产生大片空白。 */
+@media (max-width: 1279px) {
+  .topbar { gap: 10px; padding: 0 12px; }
+}
+@media (max-width: 767px) {
+  .content-body { padding: 12px; }
+  .topbar { padding: 0 8px; gap: 6px; }
+  .side-brand { padding: 0 10px; }
+  .side-brand b { display: none; }
+}
 </style>

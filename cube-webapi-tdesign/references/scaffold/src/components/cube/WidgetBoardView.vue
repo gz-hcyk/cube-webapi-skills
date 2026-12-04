@@ -186,6 +186,102 @@ async function moveItem(group: string, index: number, delta: number) {
 }
 
 onMounted(load);
+
+/* ----------------------------- 拖拽排序（E-02） -----------------------------
+ * 原生 HTML5 DnD（零依赖），与上方「上移/下移」按钮共用同一保存端点：
+ *   · 组头可拖 → 拖到另一组头释放 = 重排分组（SaveGroupOrder）
+ *   · 部件卡可拖 → **仅限同组内**释放 = 重排部件（SaveGroupItemOrder）
+ *     跨组拖拽不做：部件归属组的变更没有对应端点，硬做等于前端假装成功。
+ * drop 落点按「释放位置在目标卡前半/后半」插入，与视觉直觉一致。
+ */
+type DragState =
+  | { kind: 'group'; index: number }
+  | { kind: 'item'; group: string; index: number }
+  | null;
+
+const drag = ref<DragState>(null);
+/** 释放预览高亮：`${kind}:${key}:${pos}`（pos = before|after） */
+const dropHint = ref('');
+
+function onDragStart(kind: 'group' | 'item', e: DragEvent, group?: string, index?: number) {
+  drag.value =
+    kind === 'group'
+      ? { kind: 'group', index: index! }
+      : { kind: 'item', group: group!, index: index! };
+  // Firefox 必须setData才允许拖起；数据本体不重要，drag.value 才是权威
+  e.dataTransfer?.setData('text/plain', kind);
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+}
+
+function onDragOver(e: DragEvent, key: string, pos: 'before' | 'after') {
+  if (!drag.value) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dropHint.value = `${drag.value.kind}:${key}:${pos}`;
+}
+
+function onDragLeave(key: string) {
+  if (dropHint.value.includes(`:${key}:`)) dropHint.value = '';
+}
+
+function onDragEnd() {
+  drag.value = null;
+  dropHint.value = '';
+}
+
+async function onDropGroup(e: DragEvent, targetIndex: number) {
+  e.preventDefault();
+  const d = drag.value;
+  onDragEnd();
+  if (d?.kind !== 'group' || d.index === targetIndex) return;
+  const list = [...groups.value];
+  const [moved] = list.splice(d.index, 1);
+  // 从 index 拖出后 splice 会左移一位：原 index < 目标时，插入点回退 1
+  const insertAt = d.index < targetIndex ? targetIndex - 1 : targetIndex;
+  list.splice(insertAt, 0, moved);
+  await saveGroupOrder(list);
+}
+
+async function onDropItem(e: DragEvent, targetGroup: string, targetIndex: number) {
+  e.preventDefault();
+  const d = drag.value;
+  onDragEnd();
+  if (d?.kind !== 'item') return;
+  if (d.group !== targetGroup) {
+    MessagePlugin.warning('跨组拖拽未支持：部件归属组的变更没有对应后端动作，请用分组内上移/下移。');
+    return;
+  }
+  if (d.index === targetIndex) return;
+  const list = grouped.value.find((g) => g.group === targetGroup)?.items.map((w) => w.name) ?? [];
+  const [moved] = list.splice(d.index, 1);
+  const insertAt = d.index < targetIndex ? targetIndex - 1 : targetIndex;
+  list.splice(insertAt, 0, moved);
+  // 复用 moveItem 的保存通道（抽出？此处直接内联同样逻辑，保持与按钮路径一致的提示/回滚）
+  busy.value = true;
+  try {
+    await http.post(`${base.value}/SaveGroupItemOrder`, null, {
+      params: { [PARAMS.group]: targetGroup, [PARAMS.order]: list.join(',') },
+    });
+    const flat = widgets.value;
+    const reordered = list
+      .map((n) => flat.find((w) => w.name === n))
+      .filter((w): w is WidgetItem => !!w);
+    const others = flat.filter((w) => w.group !== targetGroup);
+    payload.value = { items: [...others, ...reordered] };
+    MessagePlugin.success('部件顺序已保存');
+  } catch (err: any) {
+    MessagePlugin.error(err?.message || '保存部件顺序失败');
+    await load();
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** 计算释放位置在目标卡的前半还是后半（光标在卡片中线以上=before） */
+function posOf(e: DragEvent, el: HTMLElement): 'before' | 'after' {
+  const r = el.getBoundingClientRect();
+  return e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+}
 </script>
 
 <template>
@@ -206,8 +302,17 @@ onMounted(load);
       <t-loading :loading="loading">
         <t-empty v-if="!grouped.length" description="没有读取到部件，请用下方「响应结构」确认字段命名" />
 
-        <div v-for="(g, gi) in grouped" :key="g.group" class="group">
-          <div class="group-head">
+        <div
+          v-for="(g, gi) in grouped"
+          :key="g.group"
+          class="group"
+          :class="{ 'drop-before': dropHint === `group:${g.group}:before`, 'drop-after': dropHint === `group:${g.group}:after` }"
+          @dragover="(e: DragEvent) => onDragOver(e, g.group, posOf(e, (e.currentTarget as HTMLElement)))"
+          @drop="(e: DragEvent) => onDropGroup(e, gi + (posOf(e, e.currentTarget as HTMLElement) === 'after' ? 1 : 0))"
+          @dragleave="onDragLeave(g.group)"
+        >
+          <div class="group-head" draggable="true" @dragstart="(e: DragEvent) => onDragStart('group', e, undefined, gi)" @dragend="onDragEnd">
+            <t-icon name="drag-move" class="g-drag" />
             <span class="g-name">{{ g.group }}</span>
             <t-tag size="small" variant="light">{{ g.items.length }} 个部件</t-tag>
             <t-space size="small" class="g-ops">
@@ -217,8 +322,24 @@ onMounted(load);
           </div>
 
           <div class="items">
-            <div v-for="(w, wi) in g.items" :key="w.name" class="item" :class="{ off: !w.enabled }">
+            <div
+              v-for="(w, wi) in g.items"
+              :key="w.name"
+              class="item"
+              :class="{
+                off: !w.enabled,
+                'drop-before': dropHint === `item:${w.name}:before`,
+                'drop-after': dropHint === `item:${w.name}:after`,
+              }"
+              draggable="true"
+              @dragstart="(e: DragEvent) => onDragStart('item', e, g.group, wi)"
+              @dragend="onDragEnd"
+              @dragover.stop="(e: DragEvent) => onDragOver(e, w.name, posOf(e, e.currentTarget as HTMLElement))"
+              @drop.stop="(e: DragEvent) => onDropItem(e, g.group, wi + (posOf(e, e.currentTarget as HTMLElement) === 'after' ? 1 : 0))"
+              @dragleave="onDragLeave(w.name)"
+            >
               <div class="it-main">
+                <t-icon name="drag-move" class="it-drag" />
                 <span class="it-name">{{ w.displayName }}</span>
                 <span class="it-code">{{ w.name }}</span>
               </div>
@@ -260,4 +381,12 @@ onMounted(load);
 .it-name { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .it-code { font-size: 11.5px; color: var(--td-text-color-placeholder); font-family: 'JetBrains Mono', Consolas, monospace; }
 .it-ops { flex: none; }
+
+/* 拖拽（E-02）：抓手提示 + 释放位置高亮（插入线） */
+.g-drag { color: var(--td-text-color-placeholder); cursor: grab; flex: none; }
+.it-drag { color: var(--td-text-color-placeholder); cursor: grab; flex: none; align-self: center; }
+.item[draggable='true'] { cursor: grab; }
+.item[draggable='true']:active { cursor: grabbing; }
+.drop-before { box-shadow: inset 0 2px 0 0 var(--td-brand-color); }
+.drop-after { box-shadow: inset 0 -2px 0 0 var(--td-brand-color); }
 </style>

@@ -29,6 +29,7 @@ import * as echarts from 'echarts';
 import { getApi } from '@/api/http';
 import { extractEntity, extractListPayload, normalizeRows } from '@/api/useEntityResource';
 import DataProbe from './DataProbe.vue';
+import { fetchAiDiagnose } from '@/api/ai';
 
 const props = withDefaults(
   defineProps<{ area?: string; controller?: string; title?: string }>(),
@@ -260,6 +261,29 @@ onBeforeUnmount(() => {
   chart?.dispose();
   chart = null;
 });
+/* ----------------------------- AI 诊断（E-03） -----------------------------
+ * 管理员判定不自证：按钮对所有人展示，403 由后端给出、这里显式转述（与 C-09 同纪律）。
+ * 响应结构未知（官方只给动作签名），自适应：文本直接展示、对象 JSON 化展示。
+ */
+const aiLoading = ref(false);
+const aiVisible = ref(false);
+const aiText = ref('');
+
+async function runAiDiagnose() {
+  aiLoading.value = true;
+  try {
+    const r = await fetchAiDiagnose();
+    aiText.value = r || '（后端返回空结果）';
+    aiVisible.value = true;
+  } catch (e: any) {
+    const msg = e?.message ?? String(e);
+    if (/403|权限/.test(msg)) MessagePlugin.error('AI 诊断被拒绝（403）：该动作仅系统管理员可用。');
+    else if (/404|405/.test(msg)) MessagePlugin.warning(`AI 诊断端点不可用：/${area.value}/${controller.value}/AiDiagnose。部署未内置时属正常，无需处理。`);
+    else MessagePlugin.error(msg);
+  } finally {
+    aiLoading.value = false;
+  }
+}
 </script>
 
 <template>
@@ -267,6 +291,7 @@ onBeforeUnmount(() => {
     <t-card :title="title" :bordered="false">
       <template #actions>
         <t-space>
+          <t-button variant="outline" :loading="aiLoading" @click="runAiDiagnose">AI 诊断</t-button>
           <t-button variant="outline" :loading="acting" @click="confirmAct('释放内存', 'MemoryFree', '将请求运行时回收内存，可能引起短暂卡顿。确认继续？')">
             释放内存
           </t-button>
@@ -354,6 +379,11 @@ onBeforeUnmount(() => {
           <DataProbe :data="varsRaw" label="ServerVarList 响应结构" />
         </t-tab-panel>
       </t-tabs>
+
+      <!-- AI 诊断结果（E-03）：结构未知 → 文本原样展示（对象已 JSON 化） -->
+      <t-dialog v-model:visible="aiVisible" header="AI 诊断结果" :footer="false" width="720px">
+        <pre class="ai-diag">{{ aiText }}</pre>
+      </t-dialog>
     </t-card>
   </div>
 </template>
@@ -363,4 +393,14 @@ onBeforeUnmount(() => {
 .mon-desc { font-size: 12px; color: var(--td-text-color-secondary); }
 .mon-chart { width: 100%; height: 260px; }
 .mon-kv { margin-top: 12px; }
+.ai-diag {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--td-font-family, inherit);
+  font-size: 13.5px;
+  line-height: 1.8;
+  max-height: 60vh;
+  overflow: auto;
+}
 </style>
