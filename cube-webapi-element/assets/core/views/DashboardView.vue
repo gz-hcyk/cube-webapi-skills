@@ -6,7 +6,7 @@
         <p>{{ today }} · {{ summary }}</p>
       </div>
       <div class="cube-page__actions">
-        <el-button v-if="leaves.length" :icon="Grid" @click="goFirst">进入首个模块</el-button>
+        <el-button v-if="leaves.length" :icon="Grid" @click="goFirst">{{ $t('进入首个模块') }}</el-button>
       </div>
     </header>
 
@@ -27,8 +27,8 @@
     <el-card class="cube-card" shadow="never">
       <template #header>
         <div class="dash-card-head">
-          <span class="dash-card-head__title">快捷入口</span>
-          <span class="cube-muted">来自你当前账号可访问的菜单</span>
+          <span class="dash-card-head__title">{{ $t('快捷入口') }}</span>
+          <span class="cube-muted">{{ $t('来自你当前账号可访问的菜单') }}</span>
         </div>
       </template>
 
@@ -46,19 +46,19 @@
         </button>
       </div>
 
-      <el-empty v-else description="还没有可访问的模块，请联系管理员分配权限" :image-size="88" />
+      <el-empty v-else :description="$t('还没有可访问的模块，请联系管理员分配权限')" :image-size="88" />
     </el-card>
 
     <div class="dash-bottom">
       <el-card class="cube-card" shadow="never">
         <template #header>
-          <div class="dash-card-head"><span class="dash-card-head__title">系统信息</span></div>
+          <div class="dash-card-head"><span class="dash-card-head__title">{{ $t('系统信息') }}</span></div>
         </template>
         <el-descriptions :column="1" size="small" border>
-          <el-descriptions-item label="系统名称">{{ appTitle }}</el-descriptions-item>
-          <el-descriptions-item label="登录账号">{{ auth.username || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="数据域">{{ tenantCode || '默认' }}</el-descriptions-item>
-          <el-descriptions-item label="服务地址">
+          <el-descriptions-item :label="$t('系统名称')">{{ appTitle }}</el-descriptions-item>
+          <el-descriptions-item :label="$t('登录账号')">{{ auth.username || '—' }}</el-descriptions-item>
+          <el-descriptions-item :label="$t('数据域')">{{ tenantCode || $t('默认') }}</el-descriptions-item>
+          <el-descriptions-item :label="$t('服务地址')">
             <span class="cube-mono">{{ apiBase }}</span>
           </el-descriptions-item>
         </el-descriptions>
@@ -66,18 +66,18 @@
 
       <el-card class="cube-card" shadow="never">
         <template #header>
-          <div class="dash-card-head"><span class="dash-card-head__title">外观</span></div>
+          <div class="dash-card-head"><span class="dash-card-head__title">{{ $t('外观') }}</span></div>
         </template>
         <div class="dash-theme">
           <div>
-            <p class="dash-theme__label">当前主题</p>
+            <p class="dash-theme__label">{{ $t('当前主题') }}</p>
             <p class="cube-muted">{{ themeLabel }}</p>
           </div>
           <el-button :icon="isDark ? Sunny : Moon" @click="toggleTheme">
-            {{ isDark ? '切换到浅色' : '切换到深色' }}
+            {{ isDark ? $t('切换到浅色') : $t('切换到深色') }}
           </el-button>
         </div>
-        <p class="dash-theme__hint">右下角齿轮可调整品牌色、密度与侧栏折叠。</p>
+        <p class="dash-theme__hint">{{ $t('右下角齿轮可调整品牌色、密度与侧栏折叠。') }}</p>
       </el-card>
     </div>
   </section>

@@ -38,7 +38,7 @@
         <slot />
       </div>
 
-      <p class="auth__legal">继续使用即表示你已阅读并同意平台的使用条款与隐私政策</p>
+      <p class="auth__legal">{{ $t('继续使用即表示你已阅读并同意平台的使用条款与隐私政策') }}</p>
     </main>
   </div>
 </template>

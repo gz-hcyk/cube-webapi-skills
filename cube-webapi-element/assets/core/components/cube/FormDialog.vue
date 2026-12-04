@@ -65,9 +65,9 @@
 
     <template #footer>
       <div class="cube-dialog-footer">
-        <el-button :disabled="saving" @click="close">取消</el-button>
+        <el-button :disabled="saving" @click="close">{{ $t('取消') }}</el-button>
         <el-button type="primary" :loading="saving" @click="submit">
-          {{ mode === 'create' ? '创建' : '保存' }}
+          {{ mode === 'create' ? $t('创建') : $t('保存') }}
         </el-button>
       </div>
     </template>

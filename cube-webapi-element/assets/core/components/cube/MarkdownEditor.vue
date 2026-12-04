@@ -7,16 +7,16 @@
   <div class="md-editor">
     <div class="md-toolbar">
       <el-radio-group v-model="view" size="small">
-        <el-radio-button value="split">分栏</el-radio-button>
-        <el-radio-button value="edit">编辑</el-radio-button>
-        <el-radio-button value="preview">预览</el-radio-button>
+        <el-radio-button value="split">{{ $t('分栏') }}</el-radio-button>
+        <el-radio-button value="edit">{{ $t('编辑') }}</el-radio-button>
+        <el-radio-button value="preview">{{ $t('预览') }}</el-radio-button>
       </el-radio-group>
       <div v-if="!disabled && view !== 'preview'" class="md-inserts">
         <el-tooltip v-for="s in snippets" :key="s.label" :content="s.tip" placement="top">
           <button type="button" class="md-btn" @mousedown.prevent="insert(s.text)">{{ s.label }}</button>
         </el-tooltip>
       </div>
-      <span class="md-count">{{ (modelValue ?? '').length }} 字符</span>
+      <span class="md-count">{{ $t('{p1}字符', { p1: (modelValue ?? '').length }) }}</span>
     </div>
 
     <div class="md-body" :class="view">

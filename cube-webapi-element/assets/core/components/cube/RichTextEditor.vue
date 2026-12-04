@@ -18,7 +18,7 @@
         {{ t.label }}
       </button>
       <el-divider direction="vertical" />
-      <button type="button" class="rt-btn" title="清除格式" @mousedown.prevent @click="clearFormat">
+      <button type="button" class="rt-btn" :title="$t('清除格式')" @mousedown.prevent @click="clearFormat">
         ⌫
       </button>
     </div>

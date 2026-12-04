@@ -6,10 +6,10 @@
   -->
   <div class="json-editor">
     <div class="json-toolbar">
-      <el-tag v-if="errorText" type="danger" size="small" effect="light">JSON 无效</el-tag>
-      <el-tag v-else type="success" size="small" effect="light">JSON 有效</el-tag>
+      <el-tag v-if="errorText" type="danger" size="small" effect="light">{{ $t('JSON 无效') }}</el-tag>
+      <el-tag v-else type="success" size="small" effect="light">{{ $t('JSON 有效') }}</el-tag>
       <span class="json-hint">{{ errorText || '对象 {}、数组 []、字符串需双引号' }}</span>
-      <el-button size="small" text :disabled="disabled || !!errorText" @click="format">格式化</el-button>
+      <el-button size="small" text :disabled="disabled || !!errorText" @click="format">{{ $t('格式化') }}</el-button>
     </div>
     <el-input
       v-model="text"

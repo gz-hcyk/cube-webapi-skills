@@ -4,7 +4,7 @@
     <div v-if="mfaActive" class="mfa-block">
       <el-alert
         type="info"
-        title="该账号已开启两步验证，请输入动态验证码完成登录"
+        :title="$t('该账号已开启两步验证，请输入动态验证码完成登录')"
         :closable="false"
         show-icon
         class="login-error"
@@ -12,14 +12,14 @@
       <el-input
         v-model="mfaCode"
         size="large"
-        placeholder="6 位动态验证码"
+        :placeholder="$t('6 位动态验证码')"
         maxlength="6"
         @keyup.enter="onVerifyMfa"
       />
       <el-button type="primary" size="large" class="login-submit" :loading="mfaVerifying" @click="onVerifyMfa">
-        验证并登录
+        {{ $t('验证并登录') }}
       </el-button>
-      <el-button link class="mfa-back" @click="cancelMfa">返回重新登录</el-button>
+      <el-button link class="mfa-back" @click="cancelMfa">{{ $t('返回重新登录') }}</el-button>
     </div>
 
     <el-form
@@ -40,11 +40,11 @@
         class="login-channels"
       />
 
-      <el-form-item label="账号" prop="username">
+      <el-form-item :label="$t('账号')" prop="username">
         <el-input
           v-model="form.username"
           size="large"
-          :placeholder="channel === 'Mobile' ? '请输入手机号' : channel === 'Mail' ? '请输入邮箱' : '请输入账号'"
+          :placeholder="channel === 'Mobile' ? $t('请输入手机号') : channel === 'Mail' ? $t('请输入邮箱') : $t('请输入账号')"
           :prefix-icon="User"
           autocomplete="username"
           clearable
@@ -52,12 +52,12 @@
       </el-form-item>
 
       <!-- 密码通道 -->
-      <el-form-item v-if="channel === 'Password'" label="密码" prop="password">
+      <el-form-item v-if="channel === 'Password'" :label="$t('密码')" prop="password">
         <el-input
           v-model="form.password"
           size="large"
           type="password"
-          placeholder="请输入密码"
+          :placeholder="$t('请输入密码')"
           :prefix-icon="Lock"
           autocomplete="current-password"
           show-password
@@ -66,9 +66,9 @@
       </el-form-item>
 
       <!-- 验证码通道（Mobile/Mail） -->
-      <el-form-item v-else label="验证码" prop="code">
+      <el-form-item v-else :label="$t('验证码')" prop="code">
         <div class="code-row">
-          <el-input v-model="form.code" size="large" placeholder="验证码" clearable @keyup.enter="onSubmit" />
+          <el-input v-model="form.code" size="large" :placeholder="$t('验证码')" clearable @keyup.enter="onSubmit" />
           <el-button size="large" :disabled="countdown > 0" @click="onSendCode">
             {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
           </el-button>
@@ -76,15 +76,15 @@
       </el-form-item>
 
       <!-- 图片验证码（login.captcha=true，仅密码通道） -->
-      <el-form-item v-if="channel === 'Password' && needCaptcha" label="图片验证码" prop="captchaCode">
+      <el-form-item v-if="channel === 'Password' && needCaptcha" :label="$t('图片验证码')" prop="captchaCode">
         <div class="code-row">
-          <el-input v-model="form.captchaCode" size="large" placeholder="图片验证码" clearable @keyup.enter="onSubmit" />
+          <el-input v-model="form.captchaCode" size="large" :placeholder="$t('图片验证码')" clearable @keyup.enter="onSubmit" />
           <img
             v-if="captcha.image"
             class="captcha-img"
             :src="captchaSrc"
             alt="验证码"
-            title="点击刷新"
+            :title="$t('点击刷新')"
             @click="loadCaptcha"
           />
         </div>
@@ -100,7 +100,7 @@
       />
 
       <el-button type="primary" size="large" class="login-submit" :loading="loading" @click="onSubmit">
-        {{ loading ? '登录中…' : '登录' }}
+        {{ loading ? $t('登录中…') : $t('登录') }}
       </el-button>
     </el-form>
   </AuthShell>
@@ -108,6 +108,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { t } from '@/locales';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Lock, User } from '@element-plus/icons-vue';
@@ -223,7 +224,7 @@ async function onSendCode() {
   try {
     await auth.sendCode(codeChannel.value, form.username, 'Login');
     startCountdown();
-    ElMessage.success('验证码已发送');
+    ElMessage.success(t('验证码已发送'));
   } catch (e: any) {
     ElMessage.error(e?.message || '发送验证码失败');
   }
@@ -265,7 +266,7 @@ async function onSubmit() {
 }
 
 function afterLogin() {
-  ElMessage.success('登录成功');
+  ElMessage.success(t('登录成功'));
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : DEFAULT_ROUTE;
   router.replace(redirect);
 }
@@ -288,7 +289,7 @@ const mfaVerifying = ref(false);
 async function onVerifyMfa() {
   if (mfaCode.value.trim().length < 6) {
     errorText.value = '';
-    ElMessage.warning('请输入 6 位动态验证码');
+    ElMessage.warning(t('请输入 6 位动态验证码'));
     return;
   }
   mfaVerifying.value = true;

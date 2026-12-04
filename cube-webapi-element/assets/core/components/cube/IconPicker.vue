@@ -7,7 +7,7 @@
   <div class="icon-picker">
     <el-input
       :model-value="modelValue ?? ''"
-      :placeholder="placeholder || '图标名称'"
+      :placeholder="placeholder || $t('图标名称')"
       :disabled="disabled"
       readonly
       clearable
@@ -20,12 +20,12 @@
         </el-icon>
       </template>
       <template #append>
-        <el-button :icon="More" :disabled="disabled" @click="visible = true">选择</el-button>
+        <el-button :icon="More" :disabled="disabled" @click="visible = true">{{ $t('选择') }}</el-button>
       </template>
     </el-input>
 
-    <el-dialog v-model="visible" title="选择图标" width="640px" align-center>
-      <el-input v-model="keyword" placeholder="搜索图标名（英文）" :prefix-icon="Search" clearable />
+    <el-dialog v-model="visible" :title="$t('选择图标')" width="640px" align-center>
+      <el-input v-model="keyword" :placeholder="$t('搜索图标名（英文）')" :prefix-icon="Search" clearable />
       <div class="icon-grid">
         <button
           v-for="name in filtered"
@@ -42,7 +42,7 @@
           <span class="icon-name">{{ name }}</span>
         </button>
       </div>
-      <el-empty v-if="!filtered.length" description="没有匹配的图标" :image-size="72" />
+      <el-empty v-if="!filtered.length" :description="$t('没有匹配的图标')" :image-size="72" />
     </el-dialog>
   </div>
 </template>

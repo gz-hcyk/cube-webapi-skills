@@ -1,5 +1,5 @@
 <template>
-  <AuthShell heading="创建账号" :subheading="'填写信息即可加入平台'">
+  <AuthShell heading="创建账号" :subheading="$t('填写信息即可加入平台')">
     <el-form
       v-if="allowRegister && !done"
       ref="formRef"
@@ -16,38 +16,38 @@
         type="info"
         :closable="false"
         show-icon
-        title="已根据第三方授权信息预填账号资料（可修改）。注册成功后，请前往「个人中心 → 第三方授权」完成绑定。"
+        :title="$t('已根据第三方授权信息预填账号资料（可修改）。注册成功后，请前往「个人中心 → 第三方授权」完成绑定。')"
       />
 
-      <el-form-item label="账号" prop="username">
-        <el-input v-model="form.username" size="large" placeholder="请输入账号" :prefix-icon="User" clearable />
+      <el-form-item :label="$t('账号')" prop="username">
+        <el-input v-model="form.username" size="large" :placeholder="$t('请输入账号')" :prefix-icon="User" clearable />
       </el-form-item>
 
-      <el-form-item v-if="needMail" label="邮箱" prop="email">
-        <el-input v-model="form.email" size="large" placeholder="请输入邮箱" :prefix-icon="Message" clearable />
+      <el-form-item v-if="needMail" :label="$t('邮箱')" prop="email">
+        <el-input v-model="form.email" size="large" :placeholder="$t('请输入邮箱')" :prefix-icon="Message" clearable />
       </el-form-item>
 
-      <el-form-item v-if="needMobile" label="手机号" prop="mobile">
-        <el-input v-model="form.mobile" size="large" placeholder="请输入手机号" :prefix-icon="Cellphone" clearable />
+      <el-form-item v-if="needMobile" :label="$t('手机号')" prop="mobile">
+        <el-input v-model="form.mobile" size="large" :placeholder="$t('请输入手机号')" :prefix-icon="Cellphone" clearable />
       </el-form-item>
 
       <template v-if="needPassword">
-        <el-form-item label="密码" prop="password">
+        <el-form-item :label="$t('密码')" prop="password">
           <el-input
             v-model="form.password"
             size="large"
             type="password"
-            placeholder="密码（8–32 位）"
+            :placeholder="$t('密码（8–32 位）')"
             :prefix-icon="Lock"
             show-password
           />
         </el-form-item>
-        <el-form-item label="确认密码" prop="confirmPassword">
+        <el-form-item :label="$t('确认密码')" prop="confirmPassword">
           <el-input
             v-model="form.confirmPassword"
             size="large"
             type="password"
-            placeholder="请再次输入密码"
+            :placeholder="$t('请再次输入密码')"
             :prefix-icon="Lock"
             show-password
             @keyup.enter="onSubmit"
@@ -55,24 +55,24 @@
         </el-form-item>
       </template>
 
-      <el-form-item v-if="needCode" label="验证码" prop="code">
+      <el-form-item v-if="needCode" :label="$t('验证码')" prop="code">
         <div class="code-row">
-          <el-input v-model="form.code" size="large" placeholder="验证码" clearable />
+          <el-input v-model="form.code" size="large" :placeholder="$t('验证码')" clearable />
           <el-button size="large" :disabled="countdown > 0" @click="onSendCode">
             {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
           </el-button>
         </div>
       </el-form-item>
 
-      <el-form-item v-if="needCaptcha" label="图片验证码" prop="captchaCode">
+      <el-form-item v-if="needCaptcha" :label="$t('图片验证码')" prop="captchaCode">
         <div class="code-row">
-          <el-input v-model="form.captchaCode" size="large" placeholder="图片验证码" clearable />
+          <el-input v-model="form.captchaCode" size="large" :placeholder="$t('图片验证码')" clearable />
           <img
             v-if="captcha.image"
             class="captcha-img"
             :src="captchaSrc"
             alt="验证码"
-            title="点击刷新"
+            :title="$t('点击刷新')"
             @click="loadCaptcha"
           />
         </div>
@@ -81,21 +81,19 @@
       <el-alert v-if="errorText" class="form-alert" :title="errorText" type="error" :closable="false" show-icon />
 
       <el-button type="primary" size="large" class="submit-btn" :loading="loading" @click="onSubmit">
-        {{ loading ? '注册中…' : '注册' }}
+        {{ loading ? $t('注册中…') : $t('注册') }}
       </el-button>
 
-      <el-link type="primary" class="foot-link" :underline="false" @click="goLogin">已有账号？返回登录</el-link>
+      <el-link type="primary" class="foot-link" :underline="false" @click="goLogin">{{ $t('已有账号？返回登录') }}</el-link>
     </el-form>
 
     <!-- 注册成功 -->
     <div v-else-if="done" class="ok-box">
       <el-icon class="ok-icon" :size="44" color="var(--el-color-success)"><CircleCheckFilled /></el-icon>
-      <h4>注册已提交</h4>
-      <p v-if="pendingActivate">
-        我们已向你的{{ channel === 'Mail' ? '邮箱' : '手机' }}发送验证信息，请先完成激活，之后即可登录。
-      </p>
-      <p v-else>账号已创建，现在就可以登录了。</p>
-      <el-button type="primary" size="large" @click="goLogin">前往登录</el-button>
+      <h4>{{ $t('注册已提交') }}</h4>
+      <p v-if="pendingActivate">{{ $t('我们已向你的{p1}发送验证信息，请先完成激活，之后即可登录。', { p1: channel === 'Mail' ? $t('邮箱') : $t('手机') }) }}</p>
+      <p v-else>{{ $t('账号已创建，现在就可以登录了。') }}</p>
+      <el-button type="primary" size="large" @click="goLogin">{{ $t('前往登录') }}</el-button>
     </div>
 
     <!-- 未开放注册 -->
@@ -104,9 +102,9 @@
         type="warning"
         :closable="false"
         show-icon
-        title="当前未开放自助注册，请联系管理员开通账号。"
+        :title="$t('当前未开放自助注册，请联系管理员开通账号。')"
       />
-      <el-button type="primary" size="large" class="mt" @click="goLogin">返回登录</el-button>
+      <el-button type="primary" size="large" class="mt" @click="goLogin">{{ $t('返回登录') }}</el-button>
     </div>
   </AuthShell>
 </template>
@@ -127,6 +125,7 @@
  * 故成功态按 require*Verify 分流为「待激活」或「可直接登录」。
  */
 import { computed, onMounted, reactive, ref } from 'vue';
+import { t } from '@/locales';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Cellphone, CircleCheckFilled, Lock, Message, User } from '@element-plus/icons-vue';
@@ -250,7 +249,7 @@ async function onSendCode() {
   try {
     await auth.sendCode(channel.value, codeTarget.value, 'Register');
     startCountdown();
-    ElMessage.success('验证码已发送');
+    ElMessage.success(t('验证码已发送'));
   } catch (e: any) {
     ElMessage.error(e?.message || '发送验证码失败');
   }

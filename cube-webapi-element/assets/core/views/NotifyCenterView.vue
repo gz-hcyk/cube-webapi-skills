@@ -8,11 +8,11 @@
   <section class="cube-page">
     <header class="cube-page__head">
       <div class="cube-page__title">
-        <h1>消息中心</h1>
-        <p>共 {{ total }} 条，未读 {{ unread }} 条</p>
+        <h1>{{ $t('消息中心') }}</h1>
+        <p>{{ $t('共{p1}条，未读{p2}条', { p1: total, p2: unread }) }}</p>
       </div>
       <div class="cube-page__actions">
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="reload">{{ $t('刷新') }}</el-button>
       </div>
     </header>
 
@@ -22,21 +22,21 @@
           v-model="keyword"
           class="nc-filter__kw"
           :prefix-icon="Search"
-          placeholder="搜索标题 / 内容"
+          :placeholder="$t('搜索标题 / 内容')"
           clearable
           @keyup.enter="onFilterChange"
           @clear="onFilterChange"
         />
         <el-select v-model="readState" class="nc-filter__state" @change="onFilterChange">
-          <el-option label="全部" value="all" />
-          <el-option label="未读" value="unread" />
-          <el-option label="已读" value="read" />
+          <el-option :label="$t('全部')" value="all" />
+          <el-option :label="$t('未读')" value="unread" />
+          <el-option :label="$t('已读')" value="read" />
         </el-select>
         <el-select
           v-if="categories.length"
           v-model="category"
           class="nc-filter__cat"
-          placeholder="全部分类"
+          :placeholder="$t('全部分类')"
           clearable
           @change="onFilterChange"
         >
@@ -48,9 +48,7 @@
           :disabled="!selectedIds.length"
           :loading="deleting"
           @click="onDeleteSelected"
-        >
-          删除{{ selectedIds.length ? `（${selectedIds.length}）` : '' }}
-        </el-button>
+        >{{ $t('删除{p1}', { p1: selectedIds.length ? `（${selectedIds.length}）` : '' }) }}</el-button>
       </div>
 
       <el-alert v-if="!available" type="warning" :title="warnText" :closable="false" show-icon class="nc-alert" />
@@ -66,33 +64,33 @@
         @selection-change="onSelectionChange"
       >
         <el-table-column type="selection" width="42" fixed="left" :reserve-selection="true" />
-        <el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
-        <el-table-column label="内容" min-width="220" show-overflow-tooltip>
+        <el-table-column prop="title" :label="$t('标题')" min-width="160" show-overflow-tooltip />
+        <el-table-column :label="$t('内容')" min-width="220" show-overflow-tooltip>
           <template #default="{ row }">
             <span :class="{ 'nc-unread': !row.isRead }">{{ row.content || row.title }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="category" label="分类" width="110" show-overflow-tooltip />
-        <el-table-column label="状态" width="80" align="center">
+        <el-table-column prop="category" :label="$t('分类')" width="110" show-overflow-tooltip />
+        <el-table-column :label="$t('状态')" width="80" align="center">
           <template #default="{ row }">
-            <el-tag v-if="row.isRead" type="info" size="small" effect="light" round>已读</el-tag>
-            <el-tag v-else type="danger" size="small" effect="light" round>未读</el-tag>
+            <el-tag v-if="row.isRead" type="info" size="small" effect="light" round>{{ $t('已读') }}</el-tag>
+            <el-tag v-else type="danger" size="small" effect="light" round>{{ $t('未读') }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="时间" width="160">
+        <el-table-column :label="$t('时间')" width="160">
           <template #default="{ row }">
             <span v-if="row.createTime">{{ String(row.createTime).replace('T', ' ').slice(0, 16) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="130" fixed="right" align="center">
+        <el-table-column :label="$t('操作')" width="130" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-if="!row.isRead" link type="primary" @click="onMarkRead(row as NotifyMessage)">已读</el-button>
-            <el-button v-if="row.url" link type="primary" @click="onOpen(row as NotifyMessage)">处理</el-button>
-            <el-button link type="danger" @click="onDelete(row as NotifyMessage)">删除</el-button>
+            <el-button v-if="!row.isRead" link type="primary" @click="onMarkRead(row as NotifyMessage)">{{ $t('已读') }}</el-button>
+            <el-button v-if="row.url" link type="primary" @click="onOpen(row as NotifyMessage)">{{ $t('处理') }}</el-button>
+            <el-button link type="danger" @click="onDelete(row as NotifyMessage)">{{ $t('删除') }}</el-button>
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="暂无通知" :image-size="88" />
+          <el-empty :description="$t('暂无通知')" :image-size="88" />
         </template>
       </el-table>
 
@@ -112,6 +110,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { t } from '@/locales';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Refresh, Search } from '@element-plus/icons-vue';
@@ -190,7 +189,7 @@ function onOpen(m: NotifyMessage) {
 
 async function onDelete(m: NotifyMessage) {
   try {
-    await ElMessageBox.confirm('确认删除该通知？', '删除确认', {
+    await ElMessageBox.confirm(t('确认删除该通知？'), '删除确认', {
       type: 'warning',
       confirmButtonText: '删除',
       cancelButtonText: '取消',
@@ -201,7 +200,7 @@ async function onDelete(m: NotifyMessage) {
   }
   try {
     await deleteNotify(m.id);
-    ElMessage.success('删除成功');
+    ElMessage.success(t('删除成功'));
     reload();
   } catch (e: any) {
     ElMessage.error(e?.message ?? '删除失败');
@@ -225,7 +224,7 @@ async function onDeleteSelected() {
       // 失败即停：不做半途吞错
       await deleteNotify(id);
     }
-    ElMessage.success('删除完成');
+    ElMessage.success(t('删除完成'));
     tableRef.value?.clearSelection();
     selectedIds.value = [];
     reload();

@@ -152,7 +152,7 @@
     type="date"
     value-format="YYYY-MM-DD"
     :disabled="disabled"
-    :placeholder="item.placeholder || '选择日期'"
+    :placeholder="item.placeholder || $t('选择日期')"
     class="cube-field-date"
   />
 
@@ -162,7 +162,7 @@
     type="datetime"
     value-format="YYYY-MM-DD HH:mm:ss"
     :disabled="disabled"
-    :placeholder="item.placeholder || '选择时间'"
+    :placeholder="item.placeholder || $t('选择时间')"
     class="cube-field-date"
   />
 
@@ -171,7 +171,7 @@
     v-model="value"
     value-format="HH:mm:ss"
     :disabled="disabled"
-    :placeholder="item.placeholder || '选择时间'"
+    :placeholder="item.placeholder || $t('选择时间')"
     class="cube-field-date"
   />
 
@@ -180,8 +180,8 @@
     v-model="value"
     type="daterange"
     value-format="YYYY-MM-DD"
-    start-placeholder="开始日期"
-    end-placeholder="结束日期"
+    start-:placeholder="$t('开始日期')"
+    end-:placeholder="$t('结束日期')"
     unlink-panels
     :disabled="disabled"
   />
@@ -196,7 +196,7 @@
     >
       <div class="cube-upload-trigger">
         <el-icon><Upload /></el-icon>
-        <span>{{ value ? '重新上传' : '上传图片' }}</span>
+        <span>{{ value ? $t('重新上传') : $t('上传图片') }}</span>
       </div>
     </el-upload>
     <el-image
@@ -220,7 +220,7 @@
   >
     <div class="cube-upload-trigger">
       <el-icon><Upload /></el-icon>
-      <span>{{ value ? '重新上传' : '上传文件' }}</span>
+      <span>{{ value ? $t('重新上传') : $t('上传文件') }}</span>
     </div>
     <template v-if="value" #tip>
       <a :href="serverUrl(String(value))" target="_blank" rel="noopener" class="cube-upload-link">{{ value }}</a>

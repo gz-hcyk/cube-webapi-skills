@@ -13,7 +13,7 @@
     :controller="controller"
     :title="title"
   />
-  <el-result v-else icon="warning" title="路由参数缺失" sub-title="页面地址应为 /{area}/{controller}" />
+  <el-result v-else icon="warning" :title="$t('路由参数缺失')" sub-title="页面地址应为 /{area}/{controller}" />
 </template>
 
 <script setup lang="ts">

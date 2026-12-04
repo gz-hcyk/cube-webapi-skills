@@ -6,7 +6,7 @@
         <p>{{ description || `${controller} 单对象配置，保存即生效` }}</p>
       </div>
       <div class="cube-page__actions">
-        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="load">{{ $t('刷新') }}</el-button>
       </div>
     </header>
 
@@ -50,12 +50,12 @@
         </div>
 
         <div class="config-footer">
-          <el-button :disabled="saving" @click="load">重置</el-button>
-          <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+          <el-button :disabled="saving" @click="load">{{ $t('重置') }}</el-button>
+          <el-button type="primary" :loading="saving" @click="save">{{ $t('保存') }}</el-button>
         </div>
       </el-form>
 
-      <el-empty v-else-if="!loading" description="未取到字段元数据（GetFields），无法渲染配置表单" />
+      <el-empty v-else-if="!loading" :description="$t('未取到字段元数据（GetFields），无法渲染配置表单')" />
     </el-card>
   </section>
 </template>
@@ -79,6 +79,7 @@
  * 掉进 ListPage 的表现是「白屏但不报错」（H-07 的共同病灶）。
  */
 import { computed, onMounted, reactive, ref } from 'vue';
+import { t } from '@/locales';
 import { ElMessage, type FormInstance } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import FieldControl from '@/components/cube/FieldControl.vue';
@@ -224,7 +225,7 @@ async function save() {
     const payload = { ...rawObject.value, ...model };
     if (props.saveMethod === 'POST') await postApi(saveUrl.value, payload);
     else await putApi(saveUrl.value, payload);
-    ElMessage.success('配置已保存');
+    ElMessage.success(t('配置已保存'));
     await load();
   } catch (e: any) {
     ElMessage.error(e?.message || '保存失败');

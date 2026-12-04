@@ -9,15 +9,15 @@
 
       <!-- 技术细节：默认折叠，排障时展开；生产不给用户看堆栈式文案 -->
       <details v-if="detail" class="err-detail">
-        <summary>技术细节</summary>
+        <summary>{{ $t('技术细节') }}</summary>
         <pre>{{ detail }}</pre>
       </details>
 
       <div class="err-actions">
         <slot name="actions">
-          <el-button type="primary" @click="goHome">回工作台</el-button>
-          <el-button @click="goBack">返回上一页</el-button>
-          <el-button v-if="displayCode === '401'" link type="primary" @click="goLogin">重新登录</el-button>
+          <el-button type="primary" @click="goHome">{{ $t('回工作台') }}</el-button>
+          <el-button @click="goBack">{{ $t('返回上一页') }}</el-button>
+          <el-button v-if="displayCode === '401'" link type="primary" @click="goLogin">{{ $t('重新登录') }}</el-button>
         </slot>
       </div>
     </div>

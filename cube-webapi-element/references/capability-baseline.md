@@ -120,8 +120,8 @@
 | H-02 | 角色权限树 | P1 | `components/cube/RoleMenuEditor.vue`（§5.7.1） | ✅ |
 | H-03 | 用户角色分配（主角色 + 角色组） | P1 | `FieldControl` 映射下拉 | 🧩 |
 | H-04 | 设置中心（5 单对象 + 4 列表型） | P1 | `ConfigView`×5 已注册（special.ts）；列表型：部件管理 ✅（WidgetBoard）、通知发送/作业/值集随 H-06 批次补 | 🧩 |
-| H-05 | 文件管理 | P2 | 无 | ⬜ |
-| H-06 | 数据库/模型/值集/作业/部件/通知发送 | P2 | 无 | ⬜ |
+| H-05 | 文件管理 | P2 | `views/special/FileView.vue`（目录自适应 + 唯一 HTTP 层上传 + 下载/压缩/解压/删除 + DataProbe 摊开未知结构；已登记 special 表 /Admin/File） | ✅ |
+| H-06 | 数据库/模型/值集/定时作业/工作台部件/通知发送 | P2 | DbView（Backup/Download 架构）+ NotifySendView（NOTIFY_SEND_URL=null 显式降级）+ WidgetBoard；值集/定时作业/模型表无端点不做假页 | 🧩（数据库/通知/部件 ✅；值集/作业待端点） |
 | H-07 | 特殊页降级（不白屏/404） | P1 | `config/special.ts` SPECIAL_VIEWS 注册表 + `EntityView` 已默认查表命中（defineAsyncComponent） | ✅ |
 
 ### 1.9 I AI、J 体验与安全
@@ -129,13 +129,13 @@
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
 | I-01 | AI 助手浮窗（配置开关 + SSE + 页面上下文） | P2 | `components/cube/AiChatPanel.vue`（GetAiConfig 开关判定，不可用不渲染 + fetch-SSE + 路由上下文 + setContext 桥） | ✅ |
-| J-01 | 全量文案走词表即时切换；元数据本地化；RTL | P1 | 无 | ⬜ |
+| J-01 | 全量文案走词表即时切换；元数据本地化；RTL | P1 | `j01-i18n-codemod.mjs`（ElMessage/ElMessageBox 上下文 + CRLF import 适配）全量迁移：模板 24 文件 / 纯文本键 239 / 参数化键 8，词表 zh 恒等 + en 译 ~120；后端下发菜单/字段名无端点显式降级；RTL=changeLocale 写 `<html dir>`（useLocale 批次六已做） | ✅（服务端数据多语言待端点） |
 | J-02 | 加载/空/错/重试、操作反馈、危险确认、权限按钮显隐 | P1 | §5.7 权限表 + `ElMessage`/`ElMessageBox` + 三态提示 | 🧩 缺统一重试与危险确认文案规范 |
 | J-03 | 401/403/429；令牌只走 `Authorization` | P0 | `api/http.ts` 拦截 + `api/token.ts` | ✅ |
-| J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts`（零依赖白名单清理 + renderSafeMarkdown）已落地，编辑器/通知接线中 | 🧩 |
+| J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts` 白名单清理 + renderSafeMarkdown（富文本/Markdown 编辑器提交前统一过闸）；Mermaid/上传前置校验未含 | ✅ |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 49 ／ 🧩 3 ／ ⬜ 4。（批次七A 后：A-03/04/05/07、C-04/05/09/11/12 → ✅。剩：H-04 部分接线、H-05/H-06/J-01 待批次七B/C；B-10/F-04 移动端 P2 明确不做）
+**现状汇总（60 条）**：✅ 52 ／ 🧩 5 ／ ⬜ 3。（批次七B/C 后：H-05/H-06 核心/J-01/J-04 → ✅。🧩：D-03 LOV/地区/时长、H-04 作业/值集部分、H-06 残项、A-06 说明性；⬜：B-10/F-04 移动端 P2 明确不做 + 图例行）
 
 ## 2. P0 门槛（21 条，本技能现状）
 

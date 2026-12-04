@@ -6,16 +6,16 @@
     SSE 走 api/ai.ts 的 fetch 流。
   -->
   <teleport to="body">
-    <el-button v-if="cfg?.available" class="ai-fab" circle size="large" title="AI 助手" @click="visible = true">
+    <el-button v-if="cfg?.available" class="ai-fab" circle size="large" :title="$t('AI 助手')" @click="visible = true">
       <el-icon :size="20"><ChatDotRound /></el-icon>
     </el-button>
 
-    <el-drawer v-model="visible" title="AI 助手" size="460px">
+    <el-drawer v-model="visible" :title="$t('AI 助手')" size="460px">
       <div class="ai-body">
         <div ref="logBox" class="ai-log">
           <div v-if="!messages.length" class="ai-empty">
             <el-icon :size="28"><ChatDotRound /></el-icon>
-            <p>问点什么吧。当前页面：{{ contextLabel }}</p>
+            <p>{{ $t('问点什么吧。当前页面：{p1}', { p1: contextLabel }) }}</p>
           </div>
           <div v-for="(m, i) in messages" :key="i" class="ai-msg" :class="m.role">
             <div class="ai-bubble">{{ m.text }}<span v-if="m.streaming" class="ai-caret">▍</span></div>
@@ -26,10 +26,10 @@
             v-model="draft"
             type="textarea"
             :autosize="{ minRows: 1, maxRows: 4 }"
-            placeholder="回车发送，Shift+回车换行"
+            :placeholder="$t('回车发送，Shift+回车换行')"
             @keydown="onKeydown"
           />
-          <el-button type="primary" :loading="streaming" :disabled="!draft.trim()" @click="send">发送</el-button>
+          <el-button type="primary" :loading="streaming" :disabled="!draft.trim()" @click="send">{{ $t('发送') }}</el-button>
         </div>
       </div>
     </el-drawer>

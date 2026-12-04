@@ -7,19 +7,19 @@
         <p>{{ description || `共 ${resource.total.value} 条记录` }}</p>
       </div>
       <div class="cube-page__actions">
-        <el-button :icon="Refresh" :loading="resource.loading.value" @click="reload">刷新</el-button>
-        <el-button v-if="resource.canAdd.value && !resource.error.value" type="primary" :icon="Plus" @click="openCreate">新增</el-button>
+        <el-button :icon="Refresh" :loading="resource.loading.value" @click="reload">{{ $t('刷新') }}</el-button>
+        <el-button v-if="resource.canAdd.value && !resource.error.value" type="primary" :icon="Plus" @click="openCreate">{{ $t('新增') }}</el-button>
       </div>
     </header>
 
     <!-- 搜索区：关键词 + 元数据生成的字段条件（超过 3 个折叠） -->
     <el-card class="cube-card cube-card--filter" shadow="never">
       <el-form :inline="true" class="cube-search" @submit.prevent="onSearch">
-        <el-form-item label="关键词">
+        <el-form-item :label="$t('关键词')">
           <el-input
             v-model="keyword"
             :prefix-icon="Search"
-            placeholder="搜索名称、编码或备注"
+            :placeholder="$t('搜索名称、编码或备注')"
             clearable
             @keyup.enter="onSearch"
             @clear="onSearch"
@@ -31,8 +31,8 @@
         </el-form-item>
 
         <el-form-item class="cube-search__btns">
-          <el-button type="primary" :icon="Search" @click="onSearch">查询</el-button>
-          <el-button :icon="RefreshLeft" @click="onReset">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="onSearch">{{ $t('查询') }}</el-button>
+          <el-button :icon="RefreshLeft" @click="onReset">{{ $t('重置') }}</el-button>
           <el-button v-if="searchItems.length > SEARCH_VISIBLE" link type="primary" @click="searchExpanded = !searchExpanded">
             {{ searchExpanded ? '收起' : `展开 ${searchItems.length - SEARCH_VISIBLE} 项` }}
           </el-button>
@@ -45,33 +45,33 @@
       <div class="cube-toolbar">
         <div class="cube-toolbar__left">
           <span class="cube-toolbar__count">
-            共 <b>{{ resource.total.value }}</b> 条
-            <template v-if="resource.isTree.value">（树形结构，一次加载全部用于保持父子完整）</template>
+            {{ $t('共') }} <b>{{ resource.total.value }}</b> {{ $t('条') }}
+            <template v-if="resource.isTree.value">{{ $t('（树形结构，一次加载全部用于保持父子完整）') }}</template>
           </span>
           <!-- 批量条（C-08）：选中才出现，避免一排常驻危险按钮 -->
           <template v-if="canBatch && selectedRows.length">
             <el-divider direction="vertical" />
-            <span class="cube-batch__count">已选 <b>{{ selectedRows.length }}</b> 条</span>
+            <span class="cube-batch__count">{{ $t('已选') }} <b>{{ selectedRows.length }}</b> {{ $t('条') }}</span>
             <el-button v-if="resource.canDelete.value" link type="danger" :loading="batchDeleting" @click="onDeleteSelected">
-              删除选中
+              {{ $t('删除选中') }}
             </el-button>
-            <el-button link @click="clearSelection">取消选择</el-button>
+            <el-button link @click="clearSelection">{{ $t('取消选择') }}</el-button>
           </template>
         </div>
         <div class="cube-toolbar__right">
           <!-- C-12 图表：取当前已加载行聚合绘图（所见即所图） -->
-          <el-tooltip v-if="!resource.isTree.value" content="按当前列表数据绘图" placement="top">
-            <el-button :icon="TrendCharts" text :disabled="!tableData.length" @click="chartVisible = true">图表</el-button>
+          <el-tooltip v-if="!resource.isTree.value" :content="$t('按当前列表数据绘图')" placement="top">
+            <el-button :icon="TrendCharts" text :disabled="!tableData.length" @click="chartVisible = true">{{ $t('图表') }}</el-button>
           </el-tooltip>
           <!-- C-04 列设置：显隐/顺序/恢复默认；localStorage 按 area/controller 持久化 -->
           <el-popover placement="bottom-end" :width="260" trigger="click">
             <template #reference>
-              <el-button :icon="Setting" text>列设置</el-button>
+              <el-button :icon="Setting" text>{{ $t('列设置') }}</el-button>
             </template>
             <div class="cube-colset">
               <div class="cube-colset__head">
-                <span>列显示与顺序</span>
-                <el-button link size="small" type="primary" @click="resetColState">恢复默认</el-button>
+                <span>{{ $t('列显示与顺序') }}</span>
+                <el-button link size="small" type="primary" @click="resetColState">{{ $t('恢复默认') }}</el-button>
               </div>
               <div
                 v-for="(c, i) in colState.list"
@@ -92,13 +92,13 @@
             </div>
           </el-popover>
           <!-- C-09 清空表：Develop 动作，仅开发模式编译；输入 CLEAR 口令二次确认 -->
-          <el-tooltip v-if="isDev && resource.canDelete.value" content="清空整张表（仅开发模式；危险操作）" placement="top">
-            <el-button text type="danger" :icon="DeleteFilled" :loading="clearing" @click="onClearTable">清空表</el-button>
+          <el-tooltip v-if="isDev && resource.canDelete.value" :content="$t('清空整张表（仅开发模式；危险操作）')" placement="top">
+            <el-button text type="danger" :icon="DeleteFilled" :loading="clearing" @click="onClearTable">{{ $t('清空表') }}</el-button>
           </el-tooltip>
           <!-- C-06 导出多格式：Excel/Csv/Json/Xml/Zip；端点与失败指引见 api/entityTransfer.ts -->
           <el-dropdown v-if="!resource.isTree.value" @command="onExportAs">
             <el-button :icon="Download" text :loading="exporting">
-              导出<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              {{ $t('导出') }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -109,8 +109,8 @@
             </template>
           </el-dropdown>
           <!-- C-07 导入：一个入口，格式由后端识别（Excel/Csv/Json/Xml/Zip 原文件整份上传） -->
-          <el-tooltip v-if="resource.canEdit.value" content="导入 Excel/Csv/Json/Xml/Zip" placement="top">
-            <el-button :icon="Upload" text :loading="importing" @click="triggerImport">导入</el-button>
+          <el-tooltip v-if="resource.canEdit.value" :content="$t('导入 Excel/Csv/Json/Xml/Zip')" placement="top">
+            <el-button :icon="Upload" text :loading="importing" @click="triggerImport">{{ $t('导入') }}</el-button>
           </el-tooltip>
           <input
             v-show="false"
@@ -120,9 +120,9 @@
             @change="onImportFile"
           />
           <!-- C-08 删除全部：按**当前查询条件**删；无条件禁用（那是清空表，属 C-09 开发模式动作） -->
-          <el-tooltip v-if="resource.canDelete.value" content="删除当前查询条件命中的全部记录（需先设置筛选条件）" placement="top">
+          <el-tooltip v-if="resource.canDelete.value" :content="$t('删除当前查询条件命中的全部记录（需先设置筛选条件）')" placement="top">
             <el-button text type="danger" :icon="Delete" :disabled="!hasQueryCondition" :loading="deletingAll" @click="onDeleteAll">
-              删除全部
+              {{ $t('删除全部') }}
             </el-button>
           </el-tooltip>
         </div>
@@ -137,7 +137,7 @@
         show-icon
       >
         <template #default>
-          <el-button link type="primary" @click="reload">重新加载</el-button>
+          <el-button link type="primary" @click="reload">{{ $t('重新加载') }}</el-button>
         </template>
       </el-alert>
 
@@ -186,7 +186,7 @@
               round
               size="small"
             >
-              {{ row[col.prop] ? '是' : '否' }}
+              {{ row[col.prop] ? $t('是') : $t('否') }}
             </el-tag>
 
             <el-image
@@ -215,7 +215,7 @@
               rel="noopener"
               @click.stop
             >
-              查看附件
+              {{ $t('查看附件') }}
             </a>
 
             <span v-else-if="isMulti(col.field)" class="cube-cell__tags">
@@ -238,7 +238,7 @@
               rel="noopener"
               @click.stop
             >
-              查看附件
+              {{ $t('查看附件') }}
             </a>
 
             <span v-else class="cube-cell" :class="{ 'cube-cell--muted': isEmpty(row[col.prop]) }">
@@ -247,24 +247,24 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" :width="actionWidth" fixed="right" align="right">
+        <el-table-column :label="$t('操作')" :width="actionWidth" fixed="right" align="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click.stop="openDetail(row)">详情</el-button>
-            <el-button v-if="resource.canEdit.value" link type="primary" @click.stop="openEdit(row)">编辑</el-button>
-            <el-button v-if="resource.canDelete.value" link type="danger" @click.stop="onDelete(row)">删除</el-button>
+            <el-button link type="primary" @click.stop="openDetail(row)">{{ $t('详情') }}</el-button>
+            <el-button v-if="resource.canEdit.value" link type="primary" @click.stop="openEdit(row)">{{ $t('编辑') }}</el-button>
+            <el-button v-if="resource.canDelete.value" link type="danger" @click.stop="onDelete(row)">{{ $t('删除') }}</el-button>
           </template>
         </el-table-column>
 
         <template #empty>
           <div class="cube-empty">
-            <el-empty :description="resource.error.value ? '加载失败，请重试' : emptyText" :image-size="88" />
+            <el-empty :description="resource.error.value ? $t('加载失败，请重试') : emptyText" :image-size="88" />
             <el-button
               v-if="resource.canAdd.value && !resource.error.value"
               type="primary"
               :icon="Plus"
               @click="openCreate"
             >
-              新增第一条
+              {{ $t('新增第一条') }}
             </el-button>
           </div>
         </template>
@@ -310,7 +310,7 @@
     <ChartPanel v-model="chartVisible" :rows="tableData" :columns="displayColumns" />
 
     <!-- C-07 导入结果：成功/失败行数 + 逐行错误（后端返回时才有） -->
-    <el-dialog v-model="importResultVisible" title="导入结果" width="560px" align-center>
+    <el-dialog v-model="importResultVisible" :title="$t('导入结果')" width="560px" align-center>
       <el-alert
         :type="importResult.failed > 0 ? 'warning' : 'success'"
         :title="importResult.message"
@@ -318,7 +318,7 @@
         show-icon
       />
       <div v-if="importResult.errors.length" class="import-errors">
-        <div class="import-errors__head">失败明细（{{ importResult.errors.length }} 条）</div>
+        <div class="import-errors__head">{{ $t('失败明细（{p1}条）', { p1: importResult.errors.length }) }}</div>
         <el-scrollbar max-height="240px">
           <div v-for="(err, i) in importResult.errors" :key="i" class="import-errors__line">
             {{ err }}
@@ -326,7 +326,7 @@
         </el-scrollbar>
       </div>
       <template #footer>
-        <el-button type="primary" @click="importResultVisible = false">知道了</el-button>
+        <el-button type="primary" @click="importResultVisible = false">{{ $t('知道了') }}</el-button>
       </template>
     </el-dialog>
   </section>
@@ -334,6 +334,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { t } from '@/locales';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { ArrowDown, Delete, DeleteFilled, Download, Plus, Rank, Refresh, RefreshLeft, Search, Setting, TrendCharts, Upload } from '@element-plus/icons-vue';
 import FieldControl from './FieldControl.vue';
@@ -513,7 +514,7 @@ async function onClearTable() {
       { type: 'error', confirmButtonText: '清空', cancelButtonText: '取消', inputPlaceholder: 'CLEAR' },
     );
     if (value !== 'CLEAR') {
-      ElMessage.warning('口令不匹配，已取消。');
+      ElMessage.warning(t('口令不匹配，已取消。'));
       return;
     }
   } catch {
@@ -527,7 +528,7 @@ async function onClearTable() {
   } catch (e: any) {
     const msg = e?.message || '清空失败';
     // 403/404：后端未开 DEBUG 编译或权限不足——显式转述而不是笼统报错
-    if (/403|权限/.test(msg)) ElMessage.error('清空表被拒绝（403）：该动作仅开发模式下的系统管理员可用。');
+    if (/403|权限/.test(msg)) ElMessage.error(t('清空表被拒绝（403）：该动作仅开发模式下的系统管理员可用。'));
     else if (/404|405/.test(msg)) ElMessage.warning(`清空端点不存在：/${resource.area.value}/${resource.controller.value}/Clear。生产编译默认关闭，属正常。`);
     else ElMessage.error(msg);
   } finally {
@@ -643,7 +644,7 @@ async function onDelete(row: Record<string, any>) {
   }
   try {
     await resource.remove(row.id);
-    ElMessage.success('已删除');
+    ElMessage.success(t('已删除'));
     reload();
   } catch (e: any) {
     ElMessage.error(e?.message || '删除失败');
@@ -732,7 +733,7 @@ function clearSelection() {
 async function onDeleteSelected() {
   const ids = selectedRows.value.map((r) => r.id).filter((id) => id !== undefined && id !== null);
   if (!ids.length) {
-    ElMessage.warning('请先勾选要删除的记录');
+    ElMessage.warning(t('请先勾选要删除的记录'));
     return;
   }
   try {
@@ -761,7 +762,7 @@ async function onDeleteAll() {
   const params = currentQueryParams();
   if (!hasQueryCondition.value) {
     // 双保险：按钮已禁用，防止编程式调用绕过
-    ElMessage.warning('无查询条件时禁止「删除全部」——请先设置筛选条件');
+    ElMessage.warning(t('无查询条件时禁止「删除全部」——请先设置筛选条件'));
     return;
   }
   try {

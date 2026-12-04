@@ -7,7 +7,7 @@
   -->
   <el-popover trigger="click" placement="bottom-end" :width="340" popper-class="cube-bell-popper">
     <template #reference>
-      <el-tooltip :content="available ? '通知' : '通知（端点未连通）'" placement="bottom">
+      <el-tooltip :content="available ? $t('通知') : $t('通知（端点未连通）')" placement="bottom">
         <el-badge :value="available && unread > 0 ? unread : undefined" :max="99" class="bell-badge">
           <el-button text :icon="Bell" circle />
         </el-badge>
@@ -16,11 +16,11 @@
 
     <div class="bell-panel">
       <div class="bell-head">
-        <span>通知</span>
-        <el-tag v-if="unread > 0" type="danger" size="small" effect="light" round>{{ unread }} 未读</el-tag>
+        <span>{{ $t('通知') }}</span>
+        <el-tag v-if="unread > 0" type="danger" size="small" effect="light" round>{{ $t('{p1}未读', { p1: unread }) }}</el-tag>
       </div>
       <div v-if="!available" class="bell-empty bell-warn">{{ warnText }}</div>
-      <div v-else-if="!recent.length" class="bell-empty">暂无通知</div>
+      <div v-else-if="!recent.length" class="bell-empty">{{ $t('暂无通知') }}</div>
       <div v-else class="bell-list">
         <div
           v-for="m in recent"
@@ -29,13 +29,13 @@
           :class="{ unread: !m.isRead }"
           @click="openOne(m)"
         >
-          <div class="bell-item-title">{{ m.title || m.category || '通知' }}</div>
+          <div class="bell-item-title">{{ m.title || m.category || $t('通知') }}</div>
           <div class="bell-item-content">{{ m.content }}</div>
           <div class="bell-item-time">{{ m.createTime }}</div>
         </div>
       </div>
       <div class="bell-foot">
-        <el-button link type="primary" size="small" @click="goCenter">查看全部</el-button>
+        <el-button link type="primary" size="small" @click="goCenter">{{ $t('查看全部') }}</el-button>
       </div>
     </div>
   </el-popover>

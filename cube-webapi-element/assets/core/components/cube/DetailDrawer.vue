@@ -7,7 +7,7 @@
     class="cube-detail-drawer"
   >
     <div v-loading="loading" class="cube-detail">
-      <el-empty v-if="!loading && !record" description="未找到记录" />
+      <el-empty v-if="!loading && !record" :description="$t('未找到记录')" />
 
       <template v-else-if="record">
         <!-- 概要头：一条记录最重要的三件事（标题/状态/时间），先给结论再给细节 -->
@@ -30,7 +30,7 @@
                 size="small"
                 round
               >
-                {{ record[camel(f.name)] ? '是' : '否' }}
+                {{ record[camel(f.name)] ? $t('是') : $t('否') }}
               </el-tag>
 
               <span v-else-if="isMulti(f)" class="cube-cell__tags">
@@ -72,8 +72,8 @@
 
     <template #footer>
       <div class="cube-detail__footer">
-        <el-button @click="visible = false">关闭</el-button>
-        <el-button v-if="canEdit && record" type="primary" @click="emit('edit', record)">编辑</el-button>
+        <el-button @click="visible = false">{{ $t('关闭') }}</el-button>
+        <el-button v-if="canEdit && record" type="primary" @click="emit('edit', record)">{{ $t('编辑') }}</el-button>
       </div>
     </template>
   </el-drawer>

@@ -15,7 +15,7 @@
         <el-input
           v-model="menuKeyword"
           :prefix-icon="Search"
-          placeholder="搜索菜单"
+          :placeholder="$t('搜索菜单')"
           size="small"
           clearable
         />
@@ -28,7 +28,7 @@
 
         <div v-else-if="menuError" class="cube-menu-error">
           <p>{{ menuError }}</p>
-          <el-button size="small" @click="loadMenus(true)">重试</el-button>
+          <el-button size="small" @click="loadMenus(true)">{{ $t('重试') }}</el-button>
         </div>
 
         <el-menu
@@ -47,7 +47,7 @@
 
         <el-empty
           v-if="!menuLoading && !menuError && !visibleMenus.length"
-          :description="menuKeyword ? '没有匹配的菜单' : '当前账号暂无可访问菜单'"
+          :description="menuKeyword ? $t('没有匹配的菜单') : $t('当前账号暂无可访问菜单')"
           :image-size="72"
         />
       </el-scrollbar>
@@ -56,12 +56,12 @@
     <div class="cube-main">
       <header class="cube-header">
         <div class="cube-header__left">
-          <el-button text class="cube-header__icon-btn" :aria-label="collapsed ? '展开菜单' : '收起菜单'" @click="toggleSidebar">
+          <el-button text class="cube-header__icon-btn" :aria-:label="$t('collapsed ? $t(\'展开菜单\') : $t(\'收起菜单\')')" @click="toggleSidebar">
             <el-icon :size="18"><component :is="collapsed ? Expand : Fold" /></el-icon>
           </el-button>
 
           <el-breadcrumb separator="/" class="cube-breadcrumb">
-            <el-breadcrumb-item :to="{ path: DEFAULT_ROUTE }">工作台</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: DEFAULT_ROUTE }">{{ $t('工作台') }}</el-breadcrumb-item>
             <el-breadcrumb-item v-for="node in trail" :key="node.id">{{ node.displayName }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
@@ -75,8 +75,8 @@
 
           <!-- B-07 语言切换：词表即时生效 + 组件库文案 + Accept-Language + <html lang> -->
           <el-dropdown trigger="click" @command="changeLocale">
-            <span class="cube-lang" :title="'语言'">
-              <span class="cube-lang__label">{{ locale === 'zh_CN' ? '中' : 'EN' }}</span>
+            <span class="cube-lang" :title="$t('语言')">
+              <span class="cube-lang__label">{{ locale === 'zh_CN' ? $t('中') : 'EN' }}</span>
               <el-icon :size="12"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
@@ -93,8 +93,8 @@
             </template>
           </el-dropdown>
 
-          <el-tooltip :content="isDark ? '切换到浅色' : '切换到深色'" placement="bottom">
-            <el-button text circle class="cube-header__icon-btn" aria-label="切换主题" @click="toggleTheme">
+          <el-tooltip :content="isDark ? $t('切换到浅色') : $t('切换到深色')" placement="bottom">
+            <el-button text circle class="cube-header__icon-btn" aria-:label="$t('切换主题')" @click="toggleTheme">
               <el-icon :size="17"><component :is="isDark ? Sunny : Moon" /></el-icon>
             </el-button>
           </el-tooltip>
@@ -108,12 +108,12 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item disabled>
-                  <span class="cube-muted">已登录：{{ auth.username || '—' }}</span>
+                  <span class="cube-muted">{{ $t('已登录：{p1}', { p1: auth.username || '—' }) }}</span>
                 </el-dropdown-item>
                 <!-- B-03/G-01：个人中心入口（角色/资料/头像在 AccountView 内） -->
-                <el-dropdown-item command="account" divided>个人中心</el-dropdown-item>
-                <el-dropdown-item command="security">安全中心</el-dropdown-item>
-                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                <el-dropdown-item command="account" divided>{{ $t('个人中心') }}</el-dropdown-item>
+                <el-dropdown-item command="security">{{ $t('安全中心') }}</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>{{ $t('退出登录') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -149,7 +149,7 @@ import TabBar from '@/components/cube/TabBar.vue';
 import NotifyBell from '@/components/cube/NotifyBell.vue';
 import TenantSwitcher from '@/components/cube/TenantSwitcher.vue';
 import AiChatPanel from '@/components/cube/AiChatPanel.vue';
-import { languageList } from '@/locales';
+import { languageList, t } from '@/locales';
 import { useLocale } from '@/locales/useLocale';
 import { APP_TITLE, DEFAULT_ROUTE } from '@/config/app';
 import { getTenantCode } from '@/api/token';
@@ -345,7 +345,7 @@ async function onCommand(command: string) {
   }
   if (command !== 'logout') return;
   try {
-    await ElMessageBox.confirm('退出后需要重新登录，确定退出吗？', '退出登录', {
+    await ElMessageBox.confirm(t('退出后需要重新登录，确定退出吗？'), '退出登录', {
       type: 'warning',
       confirmButtonText: '退出',
       cancelButtonText: '取消',
@@ -354,7 +354,7 @@ async function onCommand(command: string) {
     return;
   }
   await auth.logout();
-  ElMessage.success('已退出登录');
+  ElMessage.success(t('已退出登录'));
   router.replace('/login');
 }
 

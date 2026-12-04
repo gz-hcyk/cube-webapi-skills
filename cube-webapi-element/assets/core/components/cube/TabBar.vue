@@ -29,9 +29,9 @@
         class="cube-tabbar__ctx"
         :style="{ left: ctx.x + 'px', top: ctx.y + 'px' }"
       >
-        <div v-if="ctx.path !== HOME" class="cube-tabbar__ctx-item" @click="close(ctx.path)">关闭当前</div>
-        <div class="cube-tabbar__ctx-item" @click="closeOthers(ctx.path)">关闭其他</div>
-        <div class="cube-tabbar__ctx-item" @click="closeRight(ctx.path)">关闭右侧</div>
+        <div v-if="ctx.path !== HOME" class="cube-tabbar__ctx-item" @click="close(ctx.path)">{{ $t('关闭当前') }}</div>
+        <div class="cube-tabbar__ctx-item" @click="closeOthers(ctx.path)">{{ $t('关闭其他') }}</div>
+        <div class="cube-tabbar__ctx-item" @click="closeRight(ctx.path)">{{ $t('关闭右侧') }}</div>
       </div>
     </teleport>
   </div>

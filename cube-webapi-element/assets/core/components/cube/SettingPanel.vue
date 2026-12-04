@@ -1,33 +1,33 @@
 <template>
   <!-- 外观设置的唯一 UI 入口：右下角悬浮齿轮（铁律 E7 的第三处接线） -->
-  <el-tooltip content="外观设置" placement="left">
-    <button class="cube-setting-trigger" type="button" aria-label="外观设置" @click="visible = true">
+  <el-tooltip :content="$t('外观设置')" placement="left">
+    <button class="cube-setting-trigger" type="button" aria-:label="$t('外观设置')" @click="visible = true">
       <el-icon :size="18"><Setting /></el-icon>
     </button>
   </el-tooltip>
 
-  <el-drawer v-model="visible" title="外观设置" size="320px" class="cube-setting-drawer">
+  <el-drawer v-model="visible" :title="$t('外观设置')" size="320px" class="cube-setting-drawer">
     <div class="cube-setting">
       <section class="cube-setting__block">
-        <h4 class="cube-setting__label">主题模式</h4>
+        <h4 class="cube-setting__label">{{ $t('主题模式') }}</h4>
         <el-radio-group :model-value="setting.themeMode" class="cube-setting__themes" @change="onTheme">
           <el-radio-button value="light">
             <el-icon><Sunny /></el-icon>
-            <span>浅色</span>
+            <span>{{ $t('浅色') }}</span>
           </el-radio-button>
           <el-radio-button value="dark">
             <el-icon><Moon /></el-icon>
-            <span>深色</span>
+            <span>{{ $t('深色') }}</span>
           </el-radio-button>
           <el-radio-button value="auto">
             <el-icon><Monitor /></el-icon>
-            <span>跟随系统</span>
+            <span>{{ $t('跟随系统') }}</span>
           </el-radio-button>
         </el-radio-group>
       </section>
 
       <section class="cube-setting__block">
-        <h4 class="cube-setting__label">品牌色</h4>
+        <h4 class="cube-setting__label">{{ $t('品牌色') }}</h4>
         <div class="cube-setting__colors">
           <button
             v-for="p in setting.BRAND_PRESETS"
@@ -50,14 +50,14 @@
             @change="onCustomColor"
           />
         </div>
-        <p class="cube-setting__hint">主色会同步到按钮、选中态、链接与图表系列色。</p>
+        <p class="cube-setting__hint">{{ $t('主色会同步到按钮、选中态、链接与图表系列色。') }}</p>
       </section>
 
       <section class="cube-setting__block">
         <div class="cube-setting__row">
           <div>
-            <h4 class="cube-setting__label">紧凑模式</h4>
-            <p class="cube-setting__hint">表格行高与卡片内边距收紧，适合数据密集型页面。</p>
+            <h4 class="cube-setting__label">{{ $t('紧凑模式') }}</h4>
+            <p class="cube-setting__hint">{{ $t('表格行高与卡片内边距收紧，适合数据密集型页面。') }}</p>
           </div>
           <el-switch :model-value="setting.compact" @change="(v: string | number | boolean) => setting.setCompact(!!v)" />
         </div>
@@ -66,14 +66,14 @@
       <section class="cube-setting__block">
         <div class="cube-setting__row">
           <div>
-            <h4 class="cube-setting__label">侧边栏折叠</h4>
-            <p class="cube-setting__hint">折叠后只保留图标，给内容区更多宽度。</p>
+            <h4 class="cube-setting__label">{{ $t('侧边栏折叠') }}</h4>
+            <p class="cube-setting__hint">{{ $t('折叠后只保留图标，给内容区更多宽度。') }}</p>
           </div>
           <el-switch :model-value="setting.collapsed" @change="() => setting.toggleCollapsed()" />
         </div>
       </section>
 
-      <el-button class="cube-setting__reset" text @click="setting.reset()">恢复默认外观</el-button>
+      <el-button class="cube-setting__reset" text @click="setting.reset()">{{ $t('恢复默认外观') }}</el-button>
     </div>
   </el-drawer>
 </template>
