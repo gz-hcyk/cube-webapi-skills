@@ -113,12 +113,17 @@ export async function fetchNotifyPage(opts: {
   }
 }
 
-/** 标记已读：走实体整体更新（PUT）。读出当前行 → 改 isRead → 写回，避免 PUT 丢字段 */
+/**
+ * 标记已读：走实体更新 **PUT /{area}/{controller}**（主键在 body，**不是** PUT /{base}/{id}）。
+ * 契约依据同 useEntityResource.update：NewLife.Cube WebApi 的 ObjectController 路由是
+ * `[HttpPut("/[area]/[controller]")] Update(TObject obj)` —— 写 `/Notify/{id}` 会 405。
+ * 因此这里必须带全行（只改 isRead 会丢其它列，后端按整对象更新）。
+ */
 export async function markNotifyRead(msg: NotifyMessage): Promise<void> {
-  await http.put(`${NOTIFY_BASE}/${msg.id}`, { id: msg.id, isRead: true });
+  await http.put(NOTIFY_BASE, { ...msg, isRead: true });
 }
 
-/** 删除单条通知 */
+/** 删除单条通知：DELETE /{area}/{controller}/{id}（删除路由带 id，与更新不同） */
 export async function deleteNotify(id: string | number): Promise<void> {
   await http.delete(`${NOTIFY_BASE}/${id}`);
 }

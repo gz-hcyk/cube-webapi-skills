@@ -37,6 +37,8 @@ export const TRANSFER_ENDPOINTS = {
   import: (area: string, controller: string) => `/${area}/${controller}/Import`,
   /** 删除全部：`POST /{area}/{controller}/DeleteAll?<当前查询参数>` */
   deleteAll: (area: string, controller: string) => `/${area}/${controller}/DeleteAll`,
+  /** 清空表：`POST /{area}/{controller}/Clear`（Develop 动作，仅开发模式；C-09） */
+  clearTable: (area: string, controller: string) => `/${area}/${controller}/Clear`,
 }
 
 /** 传输动作的结果（调用方只关心 ok + 人话 message，不解析后端私有结构） */
@@ -256,4 +258,47 @@ export function exportCsvLocally(
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')
   saveBlob(blob, `${baseName}_${stamp}.csv`)
   return { ok: true, message: `已导出当前页 ${rows.length} 行`, url: '(local)' }
+}
+
+/**
+ * 清空整表（C-09）—— **开发模式 + 系统管理员**双重前提，业务上等价于「删库重来」。
+ *
+ * 与 `deleteAllByQuery` 的区别（两者不是同一件事，绝不能互相替代）：
+ *   · deleteAllByQuery：删「当前筛选条件」命中的行，无条件下禁止调用
+ *   · clearTable：清整张表，**不需要**条件，危险等级最高
+ *
+ * 防护（三道，缺一不可）：
+ *   1. 调用方必须显式传 confirmText 且精确等于 `'CLEAR'`（防误触/防脚本化调用）
+ *   2. 端点名走 TRANSFER_ENDPOINTS.clearTable（后端 Develop 动作，默认仅 DEBUG 编译开放）
+ *   3. 失败一律抛带 URL 的错误，不静默成功
+ */
+export async function clearTable(
+  area: string,
+  controller: string,
+  confirmText: string,
+): Promise<TransferResult> {
+  if (confirmText !== 'CLEAR') {
+    throw new Error('清空表需显式确认（confirmText 必须为 "CLEAR"）—— 该动作不可撤销。')
+  }
+  const url = TRANSFER_ENDPOINTS.clearTable(area, controller)
+  try {
+    const resp = await http.post(url)
+    const body = resp.data as { code?: number; message?: string; data?: unknown }
+    if (typeof body?.code === 'number' && body.code !== 0) {
+      throw new Error(body.message || '清空失败')
+    }
+    const n = toCount(body?.data)
+    return { ok: true, message: n > 0 ? `已清空 ${n} 条` : '已清空', url }
+  } catch (e: unknown) {
+    const err = e as { response?: { status?: number } }
+    const status = err?.response?.status
+    const base = e instanceof Error ? e.message : String(e)
+    if (status === 404 || status === 405) {
+      throw new Error(`清空失败（HTTP ${status}）：${url} 不可用。${ENDPOINT_HINT}`)
+    }
+    if (status === 403) {
+      throw new Error(`清空被拒绝（HTTP 403）：${url} 仅在开发模式且系统管理员可用。`)
+    }
+    throw new Error(`清空失败：${base}`)
+  }
 }

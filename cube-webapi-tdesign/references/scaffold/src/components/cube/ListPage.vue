@@ -106,6 +106,14 @@
           删除全部
         </t-button>
       </t-tooltip>
+      <!-- 图表（C-12）：当前页数据做分类聚合，抽屉内可切柱状/折线/饼图 -->
+      <t-button v-if="canChart" theme="default" variant="outline" @click="chartVisible = true">
+        <template #icon><t-icon name="chart-bar" /></template>图表
+      </t-button>
+      <!-- 清空表（C-09）：仅开发模式出现；三重防护（DEV 编译剔除 + 输入 CLEAR + 端点鉴权） -->
+      <t-button v-if="canClearTable" theme="danger" variant="text" :loading="clearing" @click="onClearTable">
+        <template #icon><t-icon name="delete" /></template>清空表
+      </t-button>
       <!-- 列设置（C-04）：显隐 + 顺序 + 恢复默认，按 area/controller 落 localStorage -->
       <t-popup v-if="setting.enableColumnSetting !== false" trigger="click" placement="bottom-right">
         <t-button theme="default" variant="outline" shape="square">
@@ -243,6 +251,8 @@
       :lov-options="lovOptions"
       @close="detailVisible = false"
     />
+    <!-- 图表抽屉（C-12）：数据取当前已加载行，所见即所图 -->
+    <ChartPanel v-model:visible="chartVisible" :rows="res.rows.value" :columns="columns" />
   </div>
 </template>
 
@@ -262,6 +272,7 @@ import { camel, getRowKey, useEntityResource } from '../../api/useEntityResource
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import {
   EXPORT_FORMATS,
+  clearTable,
   deleteAllByQuery,
   downloadExport,
   exportCsvLocally,
@@ -275,6 +286,7 @@ import { useLookups, type LookupOverrides } from '../../api/useLookups';
 import { useLov } from '../../api/useLov';
 import FormDialog from './FormDialog.vue';
 import DetailDrawer from './DetailDrawer.vue';
+import ChartPanel from './ChartPanel.vue';
 import EntityActions from './EntityActions.vue';
 import { actionsOf } from '../../entityActions';
 // 列表页四段结构（对标魔方 MVC 的 List.cshtml 分部视图）：
@@ -534,6 +546,47 @@ const importInput = ref<HTMLInputElement | null>(null);
 
 const canImport = computed(() => !readOnly.value && setting.value.enableImport !== false);
 const canExport = computed(() => setting.value.enableExport !== false);
+
+// C-12 图表：有数据才给入口（空表画图是噪音）
+const chartVisible = ref(false);
+const canChart = computed(() => res.rows.value.length > 0);
+
+// C-09 清空表：**仅开发模式**编译期存在（import.meta.env.DEV 在生产构建里被静态替换为 false，
+// 整段按钮与处理函数随之被摇掉）。管理员判定交给后端 Develop 动作（非管理员会拿 403），
+// 前端不做「我是管理员」的自证 —— 前端自证等于没有防护。
+const clearing = ref(false);
+const canClearTable = computed(() => import.meta.env.DEV && canDelete.value);
+
+async function onClearTable() {
+  const ok = await new Promise<boolean>((resolve) => {
+    const dlg = DialogPlugin.confirm({
+      header: '清空整张表（不可撤销）',
+      body: '此操作将删除该实体的全部记录，与筛选条件无关。点击确认后还需输入 CLEAR 二次确认。',
+      confirmBtn: { content: '确认清空', theme: 'danger' },
+      onConfirm: () => {
+        dlg.destroy();
+        resolve(true);
+      },
+      onClose: () => {
+        dlg.destroy();
+        resolve(false);
+      },
+    });
+  });
+  if (!ok) return;
+  const typed = window.prompt('请输入 CLEAR（大写）确认清空整张表：');
+  if (typed !== 'CLEAR') return;
+  clearing.value = true;
+  try {
+    const r = await clearTable(props.area, props.controller, typed);
+    MessagePlugin.success(r.message);
+    res.loadData();
+  } catch (e: any) {
+    MessagePlugin.error(e?.message ?? '清空失败');
+  } finally {
+    clearing.value = false;
+  }
+}
 const canDeleteAll = computed(() => canDelete.value && setting.value.enableDeleteAll !== false);
 const exportOptions = EXPORT_FORMATS.map((f) => ({ content: f.label, value: f.value }));
 
@@ -641,6 +694,8 @@ const toolbarVisible = computed(
       canImport.value ||
       canExport.value ||
       canDeleteAll.value ||
+      canChart.value ||
+      canClearTable.value ||
       (showSelect.value && canDelete.value && selectedKeys.value.length > 0)),
 );
 

@@ -99,13 +99,12 @@
                 style="width: 100%"
               />
 
-              <!-- 富文本（itemType=html，如 Remark） -->
-              <t-textarea
+              <!-- 富文本（itemType=html，如 Remark）：富文本编辑器，输出过 sanitizeHtml（D-03/J-04） -->
+              <RichTextEditor
                 v-else-if="item.control === 'html'"
                 v-model="formData[item.name]"
                 :disabled="item.disabled"
-                :autosize="{ minRows: 4, maxRows: 8 }"
-                placeholder="支持 HTML 内容"
+                placeholder="支持加粗/列表/链接等基础格式"
               />
 
               <!-- 图像（itemType=image）：图片上传组件，支持上传/回显/删除，值回写为 URL 字符串 -->
@@ -182,24 +181,21 @@
                 @remove="() => onUploadRemove(item)"
               />
 
-              <!-- JSON（itemType=json）：等宽多行文本域（TDesign 原生，无第三方编辑器依赖） -->
-              <t-textarea
+              <!-- JSON（itemType=json）：格式化/压缩/校验 + 可折叠树视图（D-03） -->
+              <JsonEditor
                 v-else-if="item.control === 'json'"
                 v-model="formData[item.name]"
-                class="code-textarea"
-                :autosize="{ minRows: 6, maxRows: 16 }"
-                :placeholder="item.placeholder"
                 :disabled="item.disabled"
+                :placeholder="item.placeholder"
+                @status="(ok: boolean, msg?: string) => onJsonStatus(item.name, ok, msg)"
               />
 
-              <!-- Markdown（itemType=markdown）：等宽多行文本域（TDesign 原生） -->
-              <t-textarea
+              <!-- Markdown（itemType=markdown）：编辑/预览/分栏三档（D-03） -->
+              <MarkdownEditor
                 v-else-if="item.control === 'markdown'"
                 v-model="formData[item.name]"
-                class="code-textarea"
-                :autosize="{ minRows: 6, maxRows: 16 }"
-                :placeholder="item.placeholder"
                 :disabled="item.disabled"
+                :placeholder="item.placeholder"
               />
 
               <!-- 图标（itemType=icon）：图标选择器，值存图标名字符串（kebab，如 browse） -->
@@ -287,6 +283,19 @@ import {
 import { getApi, postApi } from '../../api/http';
 import { camel } from '../../utils/camel';
 import IconPicker from './IconPicker.vue';
+import RichTextEditor from './RichTextEditor.vue';
+import MarkdownEditor from './MarkdownEditor.vue';
+import JsonEditor from './JsonEditor.vue';
+
+/**
+ * JSON 字段的实时合法性台账（D-03）：编辑器边输入边校验，这里汇总，
+ * 提交前统一拦截 —— 不让「非法 JSON 提交到后端再报 500」这种低效排障发生。
+ */
+const jsonInvalid = reactive<Record<string, string>>({});
+function onJsonStatus(name: string, ok: boolean, msg?: string) {
+  if (ok) delete jsonInvalid[name];
+  else jsonInvalid[name] = msg || 'JSON 不合法';
+}
 
 const props = defineProps<{
   area: string;
@@ -639,6 +648,11 @@ function confirmLov() {
 }
 
 async function onConfirm() {
+  const badJson = Object.keys(jsonInvalid);
+  if (badJson.length) {
+    MessagePlugin.error(`JSON 字段不合法：${badJson.join('、')} —— 请先修正再提交`);
+    return;
+  }
   const ok = await formRef.value?.validate();
   if (ok !== true && ok !== undefined) return; // 校验未过
   // 多值外键（多选数组）→ 序列化为逗号分隔字符串提交（库中以 String 存储）
