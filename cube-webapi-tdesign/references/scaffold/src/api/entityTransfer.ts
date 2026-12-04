@@ -14,6 +14,7 @@
  * 清单口径提示：旧 MVC 时代的 `ExportFile` / `ImportFile` 在 WebApi 版**不可假设存在**。
  */
 import http from './http'
+import { t } from '@/locales';
 
 /** 支持导出的格式（后端不支持时会在导出处显式报错，不做静默降级） */
 export type ExportFormat = 'xlsx' | 'csv' | 'json' | 'xml' | 'zip'
@@ -213,7 +214,7 @@ export async function deleteAllByQuery(
     return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0)
   })
   if (!meaningful.length) {
-    throw new Error('无查询条件时禁止「删除全部」——请先设置筛选条件；清空整表属开发模式动作（C-09）。')
+    throw new Error(t('无查询条件时禁止「删除全部」——请先设置筛选条件；清空整表属开发模式动作（C-09）。'))
   }
   const url = TRANSFER_ENDPOINTS.deleteAll(area, controller)
   try {
@@ -278,7 +279,7 @@ export async function clearTable(
   confirmText: string,
 ): Promise<TransferResult> {
   if (confirmText !== 'CLEAR') {
-    throw new Error('清空表需显式确认（confirmText 必须为 "CLEAR"）—— 该动作不可撤销。')
+    throw new Error(t('清空表需显式确认（confirmText 必须为 "CLEAR"）—— 该动作不可撤销。'))
   }
   const url = TRANSFER_ENDPOINTS.clearTable(area, controller)
   try {

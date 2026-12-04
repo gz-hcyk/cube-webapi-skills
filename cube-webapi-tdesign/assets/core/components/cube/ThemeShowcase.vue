@@ -1,19 +1,19 @@
 <template>
   <div class="theme-showcase">
-    <t-card title="设计令牌板 · Design Tokens" :bordered="false" class="head-card">
+    <t-card :title="$t('设计令牌板 · Design Tokens')" :bordered="false" class="head-card">
       <template #actions>
-        <t-tag theme="primary" variant="light">TDesign 主题覆盖</t-tag>
-        <t-tag theme="success" variant="light">无侵入落地</t-tag>
+        <t-tag theme="primary" variant="light">{{ $t('TDesign 主题覆盖') }}</t-tag>
+        <t-tag theme="success" variant="light">{{ $t('无侵入落地') }}</t-tag>
       </template>
       <p class="desc">
-        下列所有色块 / 圆角 / 阴影 / 间距均来自
-        <code>src/styles/tokens.css</code> 的设计令牌，与组件库共用同一套变量。
-        修改令牌即可全局换肤，业务页零改动。
+        {{ $t('下列所有色块 / 圆角 / 阴影 / 间距均来自') }}
+        <code>src/styles/tokens.css</code> {{ $t('的设计令牌，与组件库共用同一套变量。') }}
+        {{ $t('修改令牌即可全局换肤，业务页零改动。') }}
       </p>
     </t-card>
 
     <!-- 品牌主色 -->
-    <t-card title="品牌主色 Brand" :bordered="false" class="block">
+    <t-card :title="$t('品牌主色 Brand')" :bordered="false" class="block">
       <div class="row">
         <div class="swatch" v-for="c in brandRow" :key="c.label">
           <div class="chip" :style="{ background: c.value }"></div>
@@ -24,13 +24,13 @@
         <div v-for="(c, i) in brand.scale" :key="i" class="scale-chip" :style="{ background: c }" :title="c"></div>
       </div>
       <div class="grad-row">
-        <div class="grad-chip" :style="{ background: gradient.brand }">品牌渐变</div>
-        <div class="grad-chip" :style="{ background: gradient.iot }">IoT 融合渐变</div>
+        <div class="grad-chip" :style="{ background: gradient.brand }">{{ $t('品牌渐变') }}</div>
+        <div class="grad-chip" :style="{ background: gradient.iot }">{{ $t('IoT 融合渐变') }}</div>
       </div>
     </t-card>
 
     <!-- 语义色 -->
-    <t-card title="语义色 Semantic" :bordered="false" class="block">
+    <t-card :title="$t('语义色 Semantic')" :bordered="false" class="block">
       <div class="row">
         <div class="swatch" v-for="s in semanticList" :key="s.label">
           <div class="chip" :style="{ background: s.value }"></div>
@@ -40,40 +40,40 @@
     </t-card>
 
     <!-- IoT 青 + 状态 -->
-    <t-card title="IoT 青辅助色 + 状态映射" :bordered="false" class="block">
+    <t-card :title="$t('IoT 青辅助色 + 状态映射')" :bordered="false" class="block">
       <div class="scale-row">
         <div v-for="(c, i) in cyan.scale" :key="i" class="scale-chip" :style="{ background: c }" :title="c"></div>
       </div>
       <div class="row status-row">
-        <t-tag :style="{ background: status.online, color: '#fff' }">在线 Online</t-tag>
-        <t-tag :style="{ background: status.offline, color: '#fff' }">离线 Offline</t-tag>
-        <t-tag :style="{ background: status.busy, color: '#fff' }">忙碌 Busy</t-tag>
-        <t-tag :style="{ background: status.error, color: '#fff' }">异常 Error</t-tag>
+        <t-tag :style="{ background: status.online, color: '#fff' }">{{ $t('在线 Online') }}</t-tag>
+        <t-tag :style="{ background: status.offline, color: '#fff' }">{{ $t('离线 Offline') }}</t-tag>
+        <t-tag :style="{ background: status.busy, color: '#fff' }">{{ $t('忙碌 Busy') }}</t-tag>
+        <t-tag :style="{ background: status.error, color: '#fff' }">{{ $t('异常 Error') }}</t-tag>
       </div>
     </t-card>
 
     <!-- 圆角 -->
-    <t-card title="圆角 Radius" :bordered="false" class="block">
+    <t-card :title="$t('圆角 Radius')" :bordered="false" class="block">
       <div class="radius-row">
-        <div class="radius-box" :style="{ borderRadius: radius.sm + 'px' }">小 {{ radius.sm }}px</div>
-        <div class="radius-box" :style="{ borderRadius: radius.md + 'px' }">中 {{ radius.md }}px</div>
-        <div class="radius-box" :style="{ borderRadius: radius.lg + 'px' }">大 {{ radius.lg }}px</div>
-        <div class="radius-box" :style="{ borderRadius: radius.xl + 'px' }">超大 {{ radius.xl }}px</div>
-        <div class="radius-box" :style="{ borderRadius: radius.pill + 'px' }">胶囊</div>
+        <div class="radius-box" :style="{ borderRadius: radius.sm + 'px' }">{{ $t('小{p1}px', { p1: radius.sm }) }}</div>
+        <div class="radius-box" :style="{ borderRadius: radius.md + 'px' }">{{ $t('中{p1}px', { p1: radius.md }) }}</div>
+        <div class="radius-box" :style="{ borderRadius: radius.lg + 'px' }">{{ $t('大{p1}px', { p1: radius.lg }) }}</div>
+        <div class="radius-box" :style="{ borderRadius: radius.xl + 'px' }">{{ $t('超大{p1}px', { p1: radius.xl }) }}</div>
+        <div class="radius-box" :style="{ borderRadius: radius.pill + 'px' }">{{ $t('胶囊') }}</div>
       </div>
     </t-card>
 
     <!-- 阴影 -->
-    <t-card title="阴影 Shadow" :bordered="false" class="block">
+    <t-card :title="$t('阴影 Shadow')" :bordered="false" class="block">
       <div class="shadow-row">
-        <div class="shadow-box" :style="{ boxShadow: shadow.pop }">气泡 pop</div>
-        <div class="shadow-box" :style="{ boxShadow: shadow.card }">卡片 card</div>
-        <div class="shadow-box" :style="{ boxShadow: shadow.overlay }">弹层 overlay</div>
+        <div class="shadow-box" :style="{ boxShadow: shadow.pop }">{{ $t('气泡 pop') }}</div>
+        <div class="shadow-box" :style="{ boxShadow: shadow.card }">{{ $t('卡片 card') }}</div>
+        <div class="shadow-box" :style="{ boxShadow: shadow.overlay }">{{ $t('弹层 overlay') }}</div>
       </div>
     </t-card>
 
     <!-- 间距 -->
-    <t-card title="间距阶梯 Spacing (4px base)" :bordered="false" class="block">
+    <t-card :title="$t('间距阶梯 Spacing (4px base)')" :bordered="false" class="block">
       <div class="spacing-row">
         <div class="spacing-item" v-for="(s, i) in spacing" :key="i">
           <div class="spacing-bar" :style="{ width: s + 'px' }"></div>
@@ -83,22 +83,22 @@
     </t-card>
 
     <!-- 字号 -->
-    <t-card title="字号阶梯 Font Size" :bordered="false" class="block">
+    <t-card :title="$t('字号阶梯 Font Size')" :bordered="false" class="block">
       <div class="font-row">
-        <span v-for="(f, i) in fontSize" :key="i" :style="{ fontSize: f + 'px' }">{{ f }}px 魔方</span>
+        <span v-for="(f, i) in fontSize" :key="i" :style="{ fontSize: f + 'px' }">{{ $t('{p1}px 魔方', { p1: f }) }}</span>
       </div>
     </t-card>
 
     <!-- 组件主题示例 -->
-    <t-card title="组件主题示例（受令牌驱动）" :bordered="false" class="block">
+    <t-card :title="$t('组件主题示例（受令牌驱动）')" :bordered="false" class="block">
       <div class="demo-row">
-        <t-button theme="primary">主要按钮</t-button>
-        <t-button theme="success">成功</t-button>
-        <t-button theme="warning">警告</t-button>
-        <t-button theme="danger">危险</t-button>
+        <t-button theme="primary">{{ $t('主要按钮') }}</t-button>
+        <t-button theme="success">{{ $t('成功') }}</t-button>
+        <t-button theme="warning">{{ $t('警告') }}</t-button>
+        <t-button theme="danger">{{ $t('危险') }}</t-button>
         <t-switch :value="true" />
-        <t-tag theme="primary">品牌标签</t-tag>
-        <t-input placeholder="输入框（焦点环）" style="width: 200px" />
+        <t-tag theme="primary">{{ $t('品牌标签') }}</t-tag>
+        <t-input :placeholder="$t('输入框（焦点环）')" style="width: 200px" />
       </div>
     </t-card>
   </div>

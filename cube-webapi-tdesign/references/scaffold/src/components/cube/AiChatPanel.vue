@@ -11,17 +11,17 @@
       class="ai-fab"
       shape="circle"
       size="large"
-      :title="'AI 助手'"
+      :title="$t('AI 助手')"
       @click="visible = true"
     >
       <t-icon name="chat" />
     </t-button>
 
-    <t-drawer v-model:visible="visible" header="AI 助手" size="460px" :footer="false">
+    <t-drawer v-model:visible="visible" :header="$t('AI 助手')" size="460px" :footer="false">
       <div class="ai-log" ref="logBox">
         <div v-if="!messages.length" class="ai-empty">
           <t-icon name="chat" size="28px" />
-          <p>问点什么吧。当前页面：{{ contextLabel }}</p>
+          <p>{{ $t('问点什么吧。当前页面：{p1}', { p1: contextLabel }) }}</p>
         </div>
         <div v-for="(m, i) in messages" :key="i" class="ai-msg" :class="m.role">
           <div class="ai-bubble">{{ m.text }}<span v-if="m.streaming" class="ai-caret">▍</span></div>
@@ -31,10 +31,10 @@
         <t-textarea
           v-model="draft"
           :autosize="{ minRows: 1, maxRows: 4 }"
-          placeholder="回车发送，Shift+回车换行"
+          :placeholder="$t('回车发送，Shift+回车换行')"
           @keydown="onKeydown"
         />
-        <t-button theme="primary" :loading="streaming" :disabled="!draft.trim()" @click="send">发送</t-button>
+        <t-button theme="primary" :loading="streaming" :disabled="!draft.trim()" @click="send">{{ $t('发送') }}</t-button>
       </div>
     </t-drawer>
   </teleport>

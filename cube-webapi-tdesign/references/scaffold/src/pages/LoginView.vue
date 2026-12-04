@@ -24,73 +24,73 @@
       <div class="login-card">
         <!-- MFA 二步验证步骤 -->
         <template v-if="mfa.mfaRequired">
-          <h3>两步验证</h3>
-          <div class="sub">请输入身份验证器中的 6 位动态码</div>
-          <t-input v-model="mfa.code" placeholder="6 位动态码" size="large" maxlength="6" />
-          <t-button theme="primary" block size="large" :loading="loading" @click="onVerifyMfa">验 证</t-button>
+          <h3>{{ $t('两步验证') }}</h3>
+          <div class="sub">{{ $t('请输入身份验证器中的 6 位动态码') }}</div>
+          <t-input v-model="mfa.code" :placeholder="$t('6 位动态码')" size="large" maxlength="6" />
+          <t-button theme="primary" block size="large" :loading="loading" @click="onVerifyMfa">{{ $t('验 证') }}</t-button>
           <p v-if="mfa.err" class="err">{{ mfa.err }}</p>
-          <t-link theme="primary" class="back" @click="resetMfa">返回登录</t-link>
+          <t-link theme="primary" class="back" @click="resetMfa">{{ $t('返回登录') }}</t-link>
         </template>
 
         <!-- 登录表单（按 LoginConfig 开关渲染 Tab） -->
         <template v-else>
-          <h3>欢迎登录</h3>
-          <div class="sub">{{ config.loginTip || '请输入账号密码进入管理控制台' }}</div>
+          <h3>{{ $t('欢迎登录') }}</h3>
+          <div class="sub">{{ config.loginTip || $t('请输入账号密码进入管理控制台') }}</div>
 
           <t-tabs v-if="hasTabs" v-model="activeTab">
-            <t-tab-panel v-if="sw.password" value="password" label="密码登录" />
-            <t-tab-panel v-if="sw.sms" value="sms" label="手机验证码" />
-            <t-tab-panel v-if="sw.mail" value="mail" label="邮箱验证码" />
+            <t-tab-panel v-if="sw.password" value="password" :label="$t('密码登录')" />
+            <t-tab-panel v-if="sw.sms" value="sms" :label="$t('手机验证码')" />
+            <t-tab-panel v-if="sw.mail" value="mail" :label="$t('邮箱验证码')" />
           </t-tabs>
 
           <!-- 密码登录 -->
           <t-form v-if="activeTab === 'password'" :data="pw" @submit="onPasswordLogin" label-width="0">
             <t-form-item name="username">
-              <t-input v-model="pw.username" placeholder="用户名 / 手机号" size="large" clearable>
+              <t-input v-model="pw.username" :placeholder="$t('用户名 / 手机号')" size="large" clearable>
                 <template #prefix-icon><t-icon name="user" /></template>
               </t-input>
             </t-form-item>
             <t-form-item name="password">
-              <t-input v-model="pw.password" type="password" placeholder="请输入密码" size="large" clearable>
+              <t-input v-model="pw.password" type="password" :placeholder="$t('请输入密码')" size="large" clearable>
                 <template #prefix-icon><t-icon name="lock-on" /></template>
               </t-input>
             </t-form-item>
             <p v-if="pwdHint" class="pwd-hint"><t-icon name="info-circle" /> {{ pwdHint }}</p>
             <t-form-item v-if="sw.captcha" name="captchaCode">
               <div class="captcha-row">
-                <t-input v-model="pw.captchaCode" placeholder="图片验证码" size="large" clearable />
+                <t-input v-model="pw.captchaCode" :placeholder="$t('图片验证码')" size="large" clearable />
                 <img v-if="captcha.image" class="captcha-img" :src="captchaSrc" @click="loadCaptcha" alt="captcha" />
               </div>
             </t-form-item>
             <!-- ★ L4：登录页不设租户选择——租户由后端登录响应头 X-Tenant 下发，http.ts 自动捕获持久化 -->
             <div class="login-foot">
-              <t-checkbox v-model="remember">记住我</t-checkbox>
-              <t-link v-if="allowForgot" theme="primary" @click="goForgot">忘记密码？</t-link>
+              <t-checkbox v-model="remember">{{ $t('记住我') }}</t-checkbox>
+              <t-link v-if="allowForgot" theme="primary" @click="goForgot">{{ $t('忘记密码？') }}</t-link>
             </div>
-            <t-button theme="primary" type="submit" block size="large" :loading="loading">登 录</t-button>
+            <t-button theme="primary" type="submit" block size="large" :loading="loading">{{ $t('登 录') }}</t-button>
           </t-form>
 
           <!-- 短信 / 邮箱验证码登录 -->
           <t-form v-else :data="codeForm" @submit="onCodeLogin" label-width="0">
             <t-form-item name="username">
-              <t-input v-model="codeForm.username" :placeholder="activeTab === 'sms' ? '手机号' : '邮箱'" size="large" clearable>
+              <t-input v-model="codeForm.username" :placeholder="activeTab === 'sms' ? $t('手机号') : $t('邮箱')" size="large" clearable>
                 <template #prefix-icon><t-icon name="user" /></template>
               </t-input>
             </t-form-item>
             <t-form-item name="code">
               <div class="captcha-row">
-                <t-input v-model="codeForm.code" placeholder="验证码" size="large" clearable />
+                <t-input v-model="codeForm.code" :placeholder="$t('验证码')" size="large" clearable />
                 <t-button variant="outline" :disabled="countdown > 0" @click="onSendCode">
-                  {{ countdown > 0 ? countdown + 's' : '发送验证码' }}
+                  {{ countdown > 0 ? countdown + 's' : $t('发送验证码') }}
                 </t-button>
               </div>
             </t-form-item>
-            <t-button theme="primary" type="submit" block size="large" :loading="loading">登 录</t-button>
+            <t-button theme="primary" type="submit" block size="large" :loading="loading">{{ $t('登 录') }}</t-button>
           </t-form>
 
           <!-- 第三方登录 -->
           <div v-if="oauth.length" class="oauth">
-            <t-divider>第三方登录</t-divider>
+            <t-divider>{{ $t('第三方登录') }}</t-divider>
             <div class="oauth-list">
               <a v-for="p in oauth" :key="p.name" href="javascript:void(0)" @click="onOauth(p)">
                 <img v-if="p.logo" :src="p.logo" :alt="p.nickName || p.name" @error="($event.target as HTMLImageElement).style.display = 'none'" />
@@ -99,7 +99,7 @@
             </div>
           </div>
 
-          <t-link v-if="allowRegister" theme="primary" class="reg-link" @click="goRegister">还没有账号？立即注册</t-link>
+          <t-link v-if="allowRegister" theme="primary" class="reg-link" @click="goRegister">{{ $t('还没有账号？立即注册') }}</t-link>
         </template>
 
         <div v-if="config.copyright" class="copyright" v-html="config.copyright" />
@@ -110,6 +110,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/locales';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -256,13 +257,13 @@ async function onPasswordLogin() {
         mfa.mfaToken = r.mfaToken;
         return;
       }
-      MessagePlugin.error('当前未开启两步验证，请联系管理员');
+      MessagePlugin.error(t('当前未开启两步验证，请联系管理员'));
       return;
     }
-    MessagePlugin.success('登录成功');
+    MessagePlugin.success(t('登录成功'));
     router.push('/');
   } catch (e: any) {
-    MessagePlugin.error(e?.message || '登录失败');
+    MessagePlugin.error(e?.message || t('登录失败'));
   } finally {
     loading.value = false;
   }
@@ -273,9 +274,9 @@ async function onSendCode() {
   try {
     await auth.sendCode(channel, codeForm.username, 'Login');
     startCountdown();
-    MessagePlugin.success('验证码已发送');
+    MessagePlugin.success(t('验证码已发送'));
   } catch (e: any) {
-    MessagePlugin.error(e?.message || '发送失败');
+    MessagePlugin.error(e?.message || t('发送失败'));
   }
 }
 
@@ -288,10 +289,10 @@ async function onCodeLogin() {
       codeForm.code,
       activeTab.value === 'sms' ? AuthCategory.Mobile : AuthCategory.Mail,
     );
-    MessagePlugin.success('登录成功');
+    MessagePlugin.success(t('登录成功'));
     router.push('/');
   } catch (e: any) {
-    MessagePlugin.error(e?.message || '登录失败');
+    MessagePlugin.error(e?.message || t('登录失败'));
   } finally {
     loading.value = false;
   }
@@ -301,7 +302,7 @@ async function onVerifyMfa() {
   loading.value = true;
   try {
     await auth.verifyMfa(mfa.mfaToken, mfa.code);
-    MessagePlugin.success('验证成功');
+    MessagePlugin.success(t('验证成功'));
     router.push('/');
   } catch (e: any) {
     mfa.err = e?.message || '验证失败';

@@ -8,7 +8,7 @@
   <div class="notify-center">
     <t-card :bordered="false">
       <div class="filter-row">
-        <t-input v-model="keyword" class="f-kw" placeholder="搜索标题 / 内容" clearable @enter="reload" @clear="reload">
+        <t-input v-model="keyword" class="f-kw" :placeholder="$t('搜索标题 / 内容')" clearable @enter="reload" @clear="reload">
           <template #prefix-icon><t-icon name="search" /></template>
         </t-input>
         <t-select v-model="readState" class="f-state" :options="readOptions" @change="reload" />
@@ -16,17 +16,15 @@
           v-if="categories.length"
           v-model="category"
           class="f-cat"
-          placeholder="全部分类"
+          :placeholder="$t('全部分类')"
           clearable
           :options="categoryOptions"
           @change="reload"
         />
-        <t-button theme="default" variant="outline" @click="reload">刷新</t-button>
+        <t-button theme="default" variant="outline" @click="reload">{{ $t('刷新') }}</t-button>
         <!-- H-06：发布通知入口（骨架页；端点未证实时页面内降级） -->
-        <t-button theme="primary" variant="outline" @click="router.push('/notify-send')">发布通知</t-button>
-        <t-button theme="danger" variant="outline" :disabled="!selectedIds.length" @click="onDeleteSelected">
-          删除（{{ selectedIds.length }}）
-        </t-button>
+        <t-button theme="primary" variant="outline" @click="router.push('/notify-send')">{{ $t('发布通知') }}</t-button>
+        <t-button theme="danger" variant="outline" :disabled="!selectedIds.length" @click="onDeleteSelected">{{ $t('删除（{p1}）', { p1: selectedIds.length }) }}</t-button>
       </div>
 
       <t-alert v-if="!available" theme="warning" class="nc-alert">
@@ -49,15 +47,15 @@
           <span class="nc-content" :class="{ unread: !row.isRead }">{{ row.content || row.title }}</span>
         </template>
         <template #isRead="{ row }">
-          <t-tag v-if="row.isRead" theme="default" size="small">已读</t-tag>
-          <t-tag v-else theme="danger" size="small">未读</t-tag>
+          <t-tag v-if="row.isRead" theme="default" size="small">{{ $t('已读') }}</t-tag>
+          <t-tag v-else theme="danger" size="small">{{ $t('未读') }}</t-tag>
         </template>
         <template #op="{ row }">
           <t-space size="8px">
-            <t-link v-if="!row.isRead" theme="primary" hover="color" @click.stop="onMarkRead(row)">已读</t-link>
-            <t-link v-if="row.url" theme="primary" hover="color" @click.stop="onOpen(row)">处理</t-link>
-            <t-popconfirm content="确认删除该通知？" @confirm="onDelete(row)">
-              <t-link theme="danger" hover="color">删除</t-link>
+            <t-link v-if="!row.isRead" theme="primary" hover="color" @click.stop="onMarkRead(row)">{{ $t('已读') }}</t-link>
+            <t-link v-if="row.url" theme="primary" hover="color" @click.stop="onOpen(row)">{{ $t('处理') }}</t-link>
+            <t-popconfirm :content="$t('确认删除该通知？')" @confirm="onDelete(row)">
+              <t-link theme="danger" hover="color">{{ $t('删除') }}</t-link>
             </t-popconfirm>
           </t-space>
         </template>
@@ -67,6 +65,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/locales';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -152,7 +151,7 @@ function onOpen(m: NotifyMessage) {
 async function onDelete(m: NotifyMessage) {
   try {
     await deleteNotify(m.id);
-    MessagePlugin.success('删除成功');
+    MessagePlugin.success(t('删除成功'));
     reload();
   } catch (e: any) {
     MessagePlugin.error(e?.message ?? '删除失败');

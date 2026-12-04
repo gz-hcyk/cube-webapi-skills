@@ -14,18 +14,24 @@
  */
 import { computed, reactive, ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
+import { t } from '@/locales';
 import { MessagePlugin, type SubmitContext } from 'tdesign-vue-next';
 import AuthShell from '@/components/cube/AuthShell.vue';
 import { useAuthStore } from '@/stores/auth';
 
 /* ═════════════════ L1：左栏品牌文案（按当前项目填写，禁技术栈话术） ═════════════════ */
-const BRAND = {
-  fallbackName: '魔方管理后台',
-  tagline: '账号 · 权限 · 数据 一站式管理',
-  title: '找回你的账号访问',
-  subtitle: '通过手机或邮箱验证码验证身份，即可重设密码。',
-  highlights: ['验证码验证身份，全程不暴露原密码', '重设后旧密码立即失效', '遇到问题可联系管理员协助'],
-};
+// J-01：品牌文案走词表
+const BRAND = computed(() => ({
+  fallbackName: t('魔方管理后台'),
+  tagline: t('账号 · 权限 · 数据 一站式管理'),
+  title: t('找回你的账号访问'),
+  subtitle: t('通过手机或邮箱验证码验证身份，即可重设密码。'),
+  highlights: [
+    t('验证码验证身份，全程不暴露原密码'),
+    t('重设后旧密码立即失效'),
+    t('遇到问题可联系管理员协助'),
+  ],
+}));
 
 const auth = useAuthStore();
 const router = useRouter();

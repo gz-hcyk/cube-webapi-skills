@@ -126,13 +126,13 @@
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
 | I-01 | AI 助手：`Site.features.ai.enabled` 控显隐；SSE 对话；页面上下文；表单桥接 | P2 | `cube-page-catalog.md` §5.5 配方（`/Cube/GetAiConfig`、`/Ai/AiChat`、`/Ai/OperationResult`） | ✅（AiChatPanel 悬浮球 + 抽屉：GetAiConfig 多键自适应判开关、未启用整球不渲染；fetch-SSE（EventSource 不能带鉴权头）；路由级上下文随消息携带，表单级留 setContext 桥） |
-| J-01 | 全量文案走词表即时切换；菜单/实体名/字段名由后端按语言下发；RTL | P1 | `references/scaffold/src/locales/`（i18n 骨架，资产未含） | 🧩 |
+| J-01 | 全量文案走词表即时切换；菜单/实体名/字段名由后端按语言下发；RTL | P1 | 模板层/提示/确认/品牌文案全量 $t（j01-i18n-codemod.mjs + 两轮人工收尾）；词表自然键 zh 恒等 + en 译 ~120；后端下发菜单/字段名无端点（服务端数据切语言不翻译，显式降级）；RTL=changeLocale 按语言基码写 `<html dir>` | ✅（服务端数据多语言待端点） |
 | J-02 | 加载/空/错/重试、操作反馈、危险确认、权限按钮显隐 | P1 | `ListPage` 状态位 + `MessagePlugin`/`DialogPlugin` + `setting` 权限位 | ✅ |
 | J-03 | 401/403/429 处理；令牌只走 `Authorization`；SSE 用一次性 ticket | P0 | `api/http.ts` 拦截 + `api/token.ts` | ✅ |
 | J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ✅（`utils/sanitize.ts`：白名单清理 + 极简 MD 渲染；AuthShell copyright 已接；Mermaid/上传提示未含） |
 | J-05 | UI/UX 设计先行：先定布局/配色/字体/间距/圆角再开发，禁止堆默认组件 | P0 | `references/design-tokens.md` + `theme/tokens.ts`（铁律 C2 三处同源） | ✅ |
 
-**现状汇总（60 条）**：✅ 55 ／ 🧩 3 ／ ⬜ 2。
+**现状汇总（60 条）**：✅ 56 ／ 🧩 2 ／ ⬜ 2。
 
 - ⬜ 2 条：B-10 手机深度适配、F-04 移动端推送设备（均 P2）。
 - ~~🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）~~：2026-12-04 批次一已全部转 ✅，P0 门槛满足。

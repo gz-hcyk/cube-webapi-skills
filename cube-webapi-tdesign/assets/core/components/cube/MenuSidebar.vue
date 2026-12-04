@@ -4,7 +4,7 @@
     <!-- 菜单搜索（B-06）：折叠态不显示（宽度只有 64px，输入框没有意义）。
          判据用 `searchable !== false`：不传即开启（多数侧栏都需要），要关才显式传 false。 -->
     <div v-if="searchable !== false && !collapsed" class="menu-search">
-      <t-input v-model="keyword" size="small" clearable placeholder="搜索菜单">
+      <t-input v-model="keyword" size="small" clearable :placeholder="$t('搜索菜单')">
         <template #prefix-icon><t-icon name="search" /></template>
       </t-input>
     </div>

@@ -26,19 +26,25 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { t } from '@/locales';
 import { MessagePlugin, type SubmitContext } from 'tdesign-vue-next';
 import AuthShell from '@/components/cube/AuthShell.vue';
 import { getRaw, postRaw } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
 
 /* ═════════════════ L1：左栏品牌文案（按当前项目填写，禁技术栈话术） ═════════════════ */
-const BRAND = {
-  fallbackName: '魔方管理后台',
-  tagline: '账号 · 权限 · 数据 一站式管理',
-  title: '激活你的账号',
-  subtitle: '完成一次验证即可启用账号，随后用注册时的账号密码登录。',
-  highlights: ['验证码有效期有限，请及时完成', '激活后原注册信息即可直接登录', '遇到问题可联系管理员协助'],
-};
+// J-01：品牌文案走词表
+const BRAND = computed(() => ({
+  fallbackName: t('魔方管理后台'),
+  tagline: t('账号 · 权限 · 数据 一站式管理'),
+  title: t('激活你的账号'),
+  subtitle: t('完成一次验证即可启用账号，随后用注册时的账号密码登录。'),
+  highlights: [
+    t('验证码有效期有限，请及时完成'),
+    t('激活后原注册信息即可直接登录'),
+    t('遇到问题可联系管理员协助'),
+  ],
+}));
 
 const auth = useAuthStore();
 const route = useRoute();

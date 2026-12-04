@@ -9,11 +9,11 @@
     <template #content>
       <div class="bell-panel">
         <div class="bell-head">
-          <span>通知</span>
-          <t-tag v-if="unread > 0" theme="danger" size="small">{{ unread }} 未读</t-tag>
+          <span>{{ $t('通知') }}</span>
+          <t-tag v-if="unread > 0" theme="danger" size="small">{{ $t('{p1}未读', { p1: unread }) }}</t-tag>
         </div>
         <div v-if="!available" class="bell-empty bell-warn">{{ warnText }}</div>
-        <div v-else-if="!recent.length" class="bell-empty">暂无通知</div>
+        <div v-else-if="!recent.length" class="bell-empty">{{ $t('暂无通知') }}</div>
         <div v-else class="bell-list">
           <div
             v-for="m in recent"
@@ -22,17 +22,17 @@
             :class="{ unread: !m.isRead }"
             @click="openOne(m)"
           >
-            <div class="bell-item-title">{{ m.title || m.category || '通知' }}</div>
+            <div class="bell-item-title">{{ m.title || m.category || $t('通知') }}</div>
             <div class="bell-item-content">{{ m.content }}</div>
             <div class="bell-item-time">{{ m.createTime }}</div>
           </div>
         </div>
         <div class="bell-foot">
-          <t-button theme="primary" variant="text" size="small" @click="goCenter">查看全部</t-button>
+          <t-button theme="primary" variant="text" size="small" @click="goCenter">{{ $t('查看全部') }}</t-button>
         </div>
       </div>
     </template>
-    <t-tooltip :content="available ? '通知' : '通知（端点未连通）'">
+    <t-tooltip :content="available ? $t('通知') : $t('通知（端点未连通）')">
       <t-badge :count="available ? unread : 0" :offset="[2, 2]">
         <t-button theme="default" shape="square" variant="text">
           <t-icon name="notification" />
@@ -43,6 +43,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/locales';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
@@ -99,7 +100,7 @@ onMounted(() => {
   const s = connectNotifyStream((m) => {
     if (!m.isRead) unread.value += 1;
     recent.value.unshift(m);
-    MessagePlugin.info(m.title || '收到新通知');
+    MessagePlugin.info(m.title || t('收到新通知'));
   });
   stream = s;
 });

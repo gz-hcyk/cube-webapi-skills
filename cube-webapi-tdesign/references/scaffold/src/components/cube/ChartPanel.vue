@@ -5,19 +5,19 @@
     · 维度/度量由用户选（分类列 → X 轴；数值列 → Y 轴），不做「猜哪个字段是金额」这种魔法
     · 生命周期：show 时 init，hide/unmount 时 dispose（避免隐藏后仍吃帧与内存）
   -->
-  <t-drawer v-model:visible="visible" header="数据图表" size="720px" :footer="false" @close="dispose">
+  <t-drawer v-model:visible="visible" :header="$t('数据图表')" size="720px" :footer="false" @close="dispose">
     <div class="cp-bar">
-      <t-select v-model="dim" class="cp-sel" placeholder="分类字段（X 轴）" :options="dimOptions" @change="render" />
-      <t-select v-model="metrics" class="cp-sel" multiple placeholder="数值字段（Y 轴）" :options="metricOptions" @change="render" />
+      <t-select v-model="dim" class="cp-sel" :placeholder="$t('分类字段（X 轴）')" :options="dimOptions" @change="render" />
+      <t-select v-model="metrics" class="cp-sel" multiple :placeholder="$t('数值字段（Y 轴）')" :options="metricOptions" @change="render" />
       <t-radio-group v-model="kind" variant="default-filled" size="small" @change="render">
-        <t-radio-button value="bar">柱状</t-radio-button>
-        <t-radio-button value="line">折线</t-radio-button>
-        <t-radio-button value="pie">饼图</t-radio-button>
+        <t-radio-button value="bar">{{ $t('柱状') }}</t-radio-button>
+        <t-radio-button value="line">{{ $t('折线') }}</t-radio-button>
+        <t-radio-button value="pie">{{ $t('饼图') }}</t-radio-button>
       </t-radio-group>
     </div>
-    <div v-if="!rows.length" class="cp-empty">当前列表没有数据可绘图（先查询出数据再打开）</div>
+    <div v-if="!rows.length" class="cp-empty">{{ $t('当前列表没有数据可绘图（先查询出数据再打开）') }}</div>
     <div v-else-if="!metricOptions.length" class="cp-empty">
-      当前页没有可聚合的数值列。图表按「分类列 + 数值列」聚合，纯文本实体无法绘图。
+      {{ $t('当前页没有可聚合的数值列。图表按「分类列 + 数值列」聚合，纯文本实体无法绘图。') }}
     </div>
     <div v-show="rows.length && metricOptions.length" ref="box" class="cp-canvas" />
   </t-drawer>

@@ -34,8 +34,8 @@
           class="llf-search__ctl"
         />
       </template>
-      <t-button theme="primary" size="small" @click="onSearch">搜索</t-button>
-      <t-button variant="outline" size="small" @click="onReset">重置</t-button>
+      <t-button theme="primary" size="small" @click="onSearch">{{ $t('搜索') }}</t-button>
+      <t-button variant="outline" size="small" @click="onReset">{{ $t('重置') }}</t-button>
     </div>
 
     <!--
@@ -65,16 +65,16 @@
         <span>{{ textOf(cell.row, col) }}</span>
       </template>
       <template #empty>
-        <span>{{ errorMsg || '暂无数据' }}</span>
+        <span>{{ errorMsg || $t('暂无数据') }}</span>
       </template>
     </t-table>
 
     <template #footer>
       <div class="llf-footer">
-        <span class="llf-count">已选 {{ selectedCountText }}</span>
+        <span class="llf-count">{{ $t('已选{p1}', { p1: selectedCountText }) }}</span>
         <t-space size="small">
-          <t-button variant="outline" @click="close">取消</t-button>
-          <t-button v-if="multiple" theme="primary" @click="onConfirm">确定</t-button>
+          <t-button variant="outline" @click="close">{{ $t('取消') }}</t-button>
+          <t-button v-if="multiple" theme="primary" @click="onConfirm">{{ $t('确定') }}</t-button>
         </t-space>
       </div>
     </template>

@@ -9,7 +9,7 @@
     >
       <div class="side-brand" @click="goHome">
         <div class="lg">C</div>
-        <b>魔方控制台</b>
+        <b>{{ $t('魔方控制台') }}</b>
       </div>
       <!-- 菜单区：数据来自后端 GetMenuTree（铁律 M1），仅样式对齐 Starter，不写死业务菜单 -->
       <div class="side-menu">
@@ -24,12 +24,12 @@
           <template #logo>
             <div class="side-brand side-brand-head" @click="goHome">
               <div class="lg">C</div>
-              <b>魔方控制台</b>
+              <b>{{ $t('魔方控制台') }}</b>
             </div>
           </template>
           <template #operations>
             <div class="top-actions">
-              <t-input v-if="!isNarrow" class="top-search" placeholder="搜索设备名称 / 编号 / IP" clearable>
+              <t-input v-if="!isNarrow" class="top-search" :placeholder="$t('搜索设备名称 / 编号 / IP')" clearable>
                 <template #prefix-icon><t-icon name="search" /></template>
               </t-input>
               <TenantSwitcher compact />
@@ -56,7 +56,7 @@
           <t-icon v-if="!isPhone" name="chevron-right" />
           <b>{{ controllerLabel }}</b>
         </div>
-        <t-input v-if="!isNarrow" class="top-search" placeholder="搜索设备名称 / 编号 / IP" clearable>
+        <t-input v-if="!isNarrow" class="top-search" :placeholder="$t('搜索设备名称 / 编号 / IP')" clearable>
           <template #prefix-icon><t-icon name="search" /></template>
         </t-input>
         <div class="top-actions">
@@ -98,6 +98,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { t } from '@/locales';
 // 顶栏租户切换：独立组件（内置功能，逻辑见 components/cube/TenantSwitcher.vue）。
 // 此处不再内联 t-select：历史实现把租户选项硬编码在布局里，换项目必须改布局，
 // 且切换只改本地头、不调服务端——属「界面切了数据没切」的典型缺陷。
@@ -237,11 +238,12 @@ function goHome() {
   if (route.path !== '/dashboard') router.push('/dashboard');
 }
 
-const userMenu = [
-  { content: '个人资料', value: 'account' },
-  { content: '返回仪表盘', value: 'home' },
-  { content: '退出登录', value: 'logout' },
-];
+// J-01：用户菜单走词表（computed 随语言即时切换）
+const userMenu = computed(() => [
+  { content: t('个人资料'), value: 'account' },
+  { content: t('返回仪表盘'), value: 'home' },
+  { content: t('退出登录'), value: 'logout' },
+]);
 
 // t-dropdown 的 @click 参数可能与 `{ value: string | number }` 形状的选项对象、也可能是裸值为真值的
 // 宽联合（见上方「版本兼容」说明）。统一收敛成字符串值再做分支，避免依赖具体版本的选项形状。

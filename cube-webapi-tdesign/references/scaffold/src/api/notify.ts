@@ -16,6 +16,7 @@
  */
 
 import { http } from './http';
+import { t } from '@/locales';
 import { getToken } from './token';
 
 /** 端点集中地：Notify 实体的 area/controller。端点漂移只改这里 */
@@ -115,7 +116,7 @@ export async function fetchNotifyPage(opts: {
       unread: 0,
       reason: status
         ? `Notify 端点返回 ${status}（${NOTIFY_BASE}）。若本工程未启用站内通知，可移除顶栏 NotifyBell；若区域不同，改 api/notify.ts 的 NOTIFY_BASE。`
-        : `Notify 端点不可达：${err?.message ?? '网络错误'}（${NOTIFY_BASE}）`,
+        : `Notify 端点不可达：${err?.message ?? t('网络错误')}（${NOTIFY_BASE}）`,
     };
   }
 }

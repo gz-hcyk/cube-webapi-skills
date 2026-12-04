@@ -7,13 +7,13 @@
   -->
   <div class="json-editor" :class="{ invalid: !!error }">
     <div class="je-toolbar">
-      <t-button size="small" variant="text" @mousedown.prevent="format">格式化</t-button>
-      <t-button size="small" variant="text" @mousedown.prevent="minify">压缩</t-button>
-      <t-button size="small" variant="text" :disabled="!error" @mousedown.prevent="lint">校验</t-button>
+      <t-button size="small" variant="text" @mousedown.prevent="format">{{ $t('格式化') }}</t-button>
+      <t-button size="small" variant="text" @mousedown.prevent="minify">{{ $t('压缩') }}</t-button>
+      <t-button size="small" variant="text" :disabled="!error" @mousedown.prevent="lint">{{ $t('校验') }}</t-button>
       <t-button size="small" variant="text" @mousedown.prevent="treeOpen = !treeOpen">
-        {{ treeOpen ? '收起树' : '树视图' }}
+        {{ treeOpen ? $t('收起树') : $t('树视图') }}
       </t-button>
-      <span class="je-status" :class="{ bad: !!error }">{{ error || 'JSON 合法' }}</span>
+      <span class="je-status" :class="{ bad: !!error }">{{ error || $t('JSON 合法') }}</span>
     </div>
     <div class="je-body" :class="{ split: treeOpen }">
       <textarea

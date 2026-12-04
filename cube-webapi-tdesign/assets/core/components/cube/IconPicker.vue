@@ -3,19 +3,19 @@
     <!-- 当前选中图标预览（点击也可打开） -->
     <div class="icon-preview" :class="{ clickable: !disabled }" @click="!disabled && open()">
       <t-icon v-if="modelValue" :name="modelValue" />
-      <span v-else class="icon-placeholder">未选择</span>
+      <span v-else class="icon-placeholder">{{ $t('未选择') }}</span>
     </div>
-    <t-button theme="default" variant="outline" :disabled="disabled" @click="open">选择图标</t-button>
+    <t-button theme="default" variant="outline" :disabled="disabled" @click="open">{{ $t('选择图标') }}</t-button>
 
     <!-- 图标选择器弹窗：可搜索的 TDesign 图标网格（枚举 tdesign-icons-vue-next 全部 SVG 组件） -->
     <t-dialog
       v-model:visible="visible"
-      header="选择图标"
+      :header="$t('选择图标')"
       width="760px"
       :confirm-btn="null"
       @close="visible = false"
     >
-      <t-input v-model="keyword" placeholder="搜索图标名称（英文，如 browse / setting / user）" clearable />
+      <t-input v-model="keyword" :placeholder="$t('搜索图标名称（英文，如 browse / setting / user）')" clearable />
       <div class="icon-grid">
         <div
           v-for="it in filtered"
@@ -30,7 +30,7 @@
         </div>
       </div>
       <template #footer>
-        <t-button theme="default" variant="outline" @click="visible = false">取消</t-button>
+        <t-button theme="default" variant="outline" @click="visible = false">{{ $t('取消') }}</t-button>
       </template>
     </t-dialog>
   </div>

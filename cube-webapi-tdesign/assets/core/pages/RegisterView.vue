@@ -20,18 +20,24 @@
  */
 import { computed, reactive, ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { t } from '@/locales';
 import { MessagePlugin, type SubmitContext } from 'tdesign-vue-next';
 import AuthShell from '@/components/cube/AuthShell.vue';
 import { useAuthStore, AuthCategory } from '@/stores/auth';
 
 /* ═════════════════ L1：左栏品牌文案（按当前项目填写，禁技术栈话术） ═════════════════ */
-const BRAND = {
-  fallbackName: '魔方管理后台',
-  tagline: '账号 · 权限 · 数据 一站式管理',
-  title: '统一后台管理平台',
-  subtitle: '注册账号后即可加入团队，权限由管理员按角色分配。',
-  highlights: ['一个账号通行全部业务模块', '手机 / 邮箱双重验证保障安全', '注册即纳入统一的权限体系'],
-};
+// J-01：品牌文案走词表（computed 随语言即时切换；键自然键，未译语言回退中文原文）
+const BRAND = computed(() => ({
+  fallbackName: t('魔方管理后台'),
+  tagline: t('账号 · 权限 · 数据 一站式管理'),
+  title: t('统一后台管理平台'),
+  subtitle: t('注册账号后即可加入团队，权限由管理员按角色分配。'),
+  highlights: [
+    t('一个账号通行全部业务模块'),
+    t('手机 / 邮箱双重验证保障安全'),
+    t('注册即纳入统一的权限体系'),
+  ],
+}));
 
 const auth = useAuthStore();
 const router = useRouter();

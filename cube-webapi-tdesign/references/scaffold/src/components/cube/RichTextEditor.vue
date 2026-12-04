@@ -13,10 +13,10 @@
         </button>
       </t-tooltip>
       <span class="rt-sep" />
-      <t-tooltip content="清除格式">
+      <t-tooltip :content="$t('清除格式')">
         <button type="button" class="rt-btn" @mousedown.prevent="exec('removeFormat')">Tx</button>
       </t-tooltip>
-      <span class="rt-count">{{ plainLength }} 字</span>
+      <span class="rt-count">{{ $t('{p1}字', { p1: plainLength }) }}</span>
     </div>
     <div
       ref="box"

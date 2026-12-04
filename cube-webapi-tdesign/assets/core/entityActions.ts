@@ -1,3 +1,4 @@
+import { t } from '@/locales';
 /**
  * 实体页「额外行操作」声明式配置表 —— **新增动作只加配置，不改组件**。
  * 落地为 src/entityActions.ts。
@@ -66,23 +67,23 @@ export const ENTITY_ACTIONS: Record<string, EntityAction[]> = {
   'Admin/User': [
     {
       key: 'revoke-tokens',
-      text: '吊销令牌',
+      text: t('吊销令牌'),
       theme: 'warning',
       url: '/Admin/User/RevokeTokens',
       // POST /api/Admin/User/RevokeTokens?id=  → 该用户全部访问令牌立即失效
-      confirm: '确定吊销「{name}」的全部访问令牌？该用户将立即下线，需要重新登录。',
-      success: '已吊销该用户的全部令牌',
+      confirm: t('确定吊销「{name}」的全部访问令牌？该用户将立即下线，需要重新登录。', { name: '{name}' }),
+      success: t('已吊销该用户的全部令牌'),
       // 已禁用的用户无令牌可吊销，按需收敛（enable 字段为魔方用户启用标志）
       visible: (row) => (row as any)?.enable !== false,
     },
     {
       key: 'clear-password',
-      text: '清空密码',
+      text: t('清空密码'),
       theme: 'danger',
       url: '/Admin/User/ClearPassword',
       // POST /api/Admin/User/ClearPassword?id=  → 清空后该用户无法用密码登录
-      confirm: '确定清空「{name}」的登录密码？清空后该用户将无法用密码登录，只能通过验证码或管理员重置。',
-      success: '密码已清空',
+      confirm: t('确定清空「{name}」的登录密码？清空后该用户将无法用密码登录，只能通过验证码或管理员重置。', { name: '{name}' }),
+      success: t('密码已清空'),
     },
   ],
 
@@ -90,14 +91,14 @@ export const ENTITY_ACTIONS: Record<string, EntityAction[]> = {
   'Admin/UserOnline': [
     {
       key: 'kick',
-      text: '强制下线',
+      text: t('强制下线'),
       theme: 'danger',
       url: '/Admin/UserOnline/Kick',
       // ★ 实测（6.15.2026.901）：`GET UserOnline/Kick(Int32 id)` —— 是 **GET**，不是 POST。
       //   写成 POST 会 405（前端提示「请求失败」，容易被误判为权限问题）。
       method: 'GET',
-      confirm: '确定强制「{name}」下线？该会话的令牌将立即失效。',
-      success: '已强制下线',
+      confirm: t('确定强制「{name}」下线？该会话的令牌将立即失效。', { name: '{name}' }),
+      success: t('已强制下线'),
     },
   ],
 
@@ -105,13 +106,13 @@ export const ENTITY_ACTIONS: Record<string, EntityAction[]> = {
   'Cube/CronJob': [
     {
       key: 'execute-now',
-      text: '立即执行',
+      text: t('立即执行'),
       theme: 'primary',
       url: '/Cube/CronJob/ExecuteNow',
       // ★ 实测（6.15.2026.901）：`POST CronJob/ExecuteNow(String id)` —— 形参名是 **id**（String），
       //   不是 name。传 name 会绑不到（id=null）→ 后端静默什么都不做。
-      confirm: '确定立即执行任务「{name}」？该操作会在后台真实运行一次任务逻辑。',
-      success: '已提交执行',
+      confirm: t('确定立即执行任务「{name}」？该操作会在后台真实运行一次任务逻辑。', { name: '{name}' }),
+      success: t('已提交执行'),
     },
   ],
 
@@ -123,7 +124,7 @@ export const ENTITY_ACTIONS: Record<string, EntityAction[]> = {
   'Admin/Lov': [
     {
       key: 'lov-config',
-      text: '配置',
+      text: t('配置'),
       theme: 'primary',
       client: 'lov-config',
     },

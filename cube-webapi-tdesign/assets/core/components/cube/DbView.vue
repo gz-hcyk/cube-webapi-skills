@@ -2,7 +2,7 @@
   <div class="db-view">
     <t-card :title="title" :bordered="false">
       <t-space style="margin-bottom: 16px">
-        <t-button theme="primary" :loading="loading" @click="load">刷新</t-button>
+        <t-button theme="primary" :loading="loading" @click="load">{{ $t('刷新') }}</t-button>
       </t-space>
       <t-table
         row-key="name"
@@ -14,8 +14,8 @@
       >
         <template #operation="{ row }">
           <t-space>
-            <t-button theme="primary" variant="text" :loading="row.__backing" @click="backup(row)">备份</t-button>
-            <t-button theme="default" variant="text" @click="download(row)">下载架构</t-button>
+            <t-button theme="primary" variant="text" :loading="row.__backing" @click="backup(row)">{{ $t('备份') }}</t-button>
+            <t-button theme="default" variant="text" @click="download(row)">{{ $t('下载架构') }}</t-button>
           </t-space>
         </template>
       </t-table>
@@ -24,6 +24,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/locales';
 import { ref, onMounted, computed } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import http, { getApi, postApi } from '@/api/http';
@@ -92,7 +93,7 @@ async function load() {
     // 归一化行数据键到 camelCase（后端 PascalCase → 前端 camelCase，与实体页同源）
     rows.value = normalizeRows(Array.isArray(payload) ? payload : []);
   } catch (e: any) {
-    MessagePlugin.error(e?.message || '加载数据库列表失败');
+    MessagePlugin.error(e?.message || t('加载数据库列表失败'));
   } finally {
     loading.value = false;
   }
@@ -105,7 +106,7 @@ async function backup(row: DbItem) {
     MessagePlugin.success(`已触发备份：${row.name}`);
     await load();
   } catch (e: any) {
-    MessagePlugin.error(e?.message || '备份失败');
+    MessagePlugin.error(e?.message || t('备份失败'));
   } finally {
     row.__backing = false;
   }
@@ -128,7 +129,7 @@ async function download(row: DbItem) {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   } catch (e: any) {
-    MessagePlugin.error(e?.message || '下载失败');
+    MessagePlugin.error(e?.message || t('下载失败'));
   }
 }
 

@@ -74,6 +74,7 @@
  *    故 rawHttp 必须显式指向后端根地址（下方 SERVER_BASE）。
  */
 import axios from 'axios'
+import { t } from '@/locales';
 import type { AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import {
   getToken,
@@ -309,18 +310,18 @@ function attachInterceptors(instance: AxiosInstance) {
       if (status === 401) handleUnauthorized()
       // HTTP 403：权限不足。**不清令牌、不跳登录**（跳登录会让人误以为掉线，实际是没权限）
       if (status === 403) {
-        forbiddenHandler?.({ url, message: envelopeMessage(error) ?? '没有访问权限' })
-        return Promise.reject(new Error(envelopeMessage(error) ?? '没有访问权限'))
+        forbiddenHandler?.({ url, message: envelopeMessage(error) ?? t('没有访问权限') })
+        return Promise.reject(new Error(envelopeMessage(error) ?? t('没有访问权限')))
       }
       // HTTP 429：被限流。把 Retry-After 一起透出，方便提示「N 秒后再试」
       if (status === 429) {
         const ra = Number(error?.response?.headers?.['retry-after'])
         rateLimitedHandler?.({
           url,
-          message: envelopeMessage(error) ?? '请求过于频繁',
+          message: envelopeMessage(error) ?? t('请求过于频繁'),
           retryAfter: Number.isFinite(ra) ? ra : undefined,
         })
-        return Promise.reject(new Error(envelopeMessage(error) ?? '请求过于频繁，请稍后再试'))
+        return Promise.reject(new Error(envelopeMessage(error) ?? t('请求过于频繁，请稍后再试')))
       }
       return Promise.reject(error)
     },

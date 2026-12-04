@@ -1,7 +1,7 @@
 <template>
   <div class="cube-list-page">
     <!-- 加载失败显式提示（避免静默空白，便于定位真实后端返回结构问题） -->
-    <t-alert v-if="error" theme="error" :title="`/api${res.base} 加载失败`" :message="error" class="err-bar" close />
+    <t-alert v-if="error" theme="error" :title="`${res.base} ${t('加载失败')}`" :message="error" class="err-bar" close />
 
     <!-- 导航栏（内联，对应魔方 MVC 的 _List_Navbar.cshtml）：标题 + 实体路径，setting.enableNavbar 控制 -->
     <div v-if="setting.enableNavbar !== false" class="cube-list-navbar">
@@ -31,8 +31,8 @@
            ⚠️ t-input 的 @enter 回调签名是 (value: InputValue, context: { e: KeyboardEvent })，与
            t-form 的 @submit (ctx: SubmitContext) 完全不同，**不可共用同一个 handler**（会 TS2322）。
            故单独走 onSearchEnter：先调 t-form 内置 validate()，通过再查询（等价于点了「查询」）。 -->
-      <t-form-item v-if="setting.enableKey !== false" label="关键词" name="Q">
-        <t-input v-model="searchKeyword" clearable placeholder="关键词" style="width: 180px" @enter="onSearchEnter" />
+      <t-form-item v-if="setting.enableKey !== false" :label="$t('关键词')" name="Q">
+        <t-input v-model="searchKeyword" clearable :placeholder="$t('关键词')" style="width: 180px" @enter="onSearchEnter" />
       </t-form-item>
       <template v-for="item in searchItems" :key="item.name">
         <t-form-item :label="item.label" :name="item.name">
@@ -50,9 +50,9 @@
           <t-input-number v-else-if="item.control === 'number'" v-model="searchModel[item.name]" clearable style="width: 160px" />
           <!-- 邮箱（itemType=mail）：TDesign 无 type="email"（TdInputProps.type 联合里没有 email），
                格式校验由内置 `{ type:'email' }` 规则承担（铁律 R2），故此处用 type="text" -->
-          <t-input v-else-if="item.control === 'email'" v-model="searchModel[item.name]" type="text" clearable placeholder="邮箱" style="width: 180px" />
+          <t-input v-else-if="item.control === 'email'" v-model="searchModel[item.name]" type="text" clearable :placeholder="$t('邮箱')" style="width: 180px" />
           <!-- 手机号（itemType=mobile）：tel 输入 + 格式校验 -->
-          <t-input v-else-if="item.control === 'tel'" v-model="searchModel[item.name]" type="tel" clearable placeholder="手机号" style="width: 180px" />
+          <t-input v-else-if="item.control === 'tel'" v-model="searchModel[item.name]" type="tel" clearable :placeholder="$t('手机号')" style="width: 180px" />
           <!-- 其余（html/textarea/image/input）搜索场景统一文本输入 -->
           <t-input v-else v-model="searchModel[item.name]" clearable style="width: 180px" />
         </t-form-item>
@@ -61,8 +61,8 @@
       <slot name="search-extra" :model="searchModel" />
       <t-form-item>
         <t-space>
-          <t-button theme="primary" type="submit">查询</t-button>
-          <t-button theme="default" @click="onSearchReset">重置</t-button>
+          <t-button theme="primary" type="submit">{{ $t('查询') }}</t-button>
+          <t-button theme="default" @click="onSearchReset">{{ $t('重置') }}</t-button>
         </t-space>
       </t-form-item>
     </t-form>
@@ -71,11 +71,11 @@
          setting.enableToolbar 控制整体显隐；各按钮再按 enableAdd / isReadOnly / enableExport 等收窄 -->
     <t-space v-if="toolbarVisible" class="cube-list-toolbar">
       <t-button v-if="canAdd" theme="primary" @click="onAdd">
-        <template #icon><t-icon name="add" /></template>新增
+        <template #icon><t-icon name="add" /></template>{{ $t('新增') }}
       </t-button>
       <!-- 导入：一个入口吃掉 4 种格式（识别交给后端，前端只传原文件；见 api/entityTransfer.ts） -->
       <t-button v-if="canImport" theme="default" variant="outline" :loading="importing" @click="onPickImport">
-        <template #icon><t-icon name="upload" /></template>导入
+        <template #icon><t-icon name="upload" /></template>{{ $t('导入') }}
       </t-button>
       <input
         ref="importInput"
@@ -87,14 +87,12 @@
       <!-- 导出：5 格式下拉。失败给显式提示（端点缺失时提示改 TRANSFER_ENDPOINTS），不静默 -->
       <t-dropdown v-if="canExport" :options="exportOptions" trigger="click" @click="onExportPick">
         <t-button theme="default" variant="outline" :loading="exporting">
-          <template #icon><t-icon name="download" /></template>导出
+          <template #icon><t-icon name="download" /></template>{{ $t('导出') }}
         </t-button>
       </t-dropdown>
-      <t-button v-if="canDelete && selectedKeys.length" theme="danger" @click="onBatchDelete">
-        批量删除（{{ selectedKeys.length }}）
-      </t-button>
+      <t-button v-if="canDelete && selectedKeys.length" theme="danger" @click="onBatchDelete">{{ $t('批量删除（{p1}）', { p1: selectedKeys.length }) }}</t-button>
       <!-- 删除全部：删「当前查询条件匹配的行」，无条件时禁用（清空整表属开发模式动作 C-09） -->
-      <t-tooltip :content="hasAppliedQuery ? '删除当前查询条件匹配的全部记录' : '请先设置筛选条件'">
+      <t-tooltip :content="hasAppliedQuery ? $t('删除当前查询条件匹配的全部记录') : $t('请先设置筛选条件')">
         <t-button
           v-if="canDeleteAll"
           theme="danger"
@@ -103,16 +101,16 @@
           :loading="deletingAll"
           @click="onDeleteAll"
         >
-          删除全部
+          {{ $t('删除全部') }}
         </t-button>
       </t-tooltip>
       <!-- 图表（C-12）：当前页数据做分类聚合，抽屉内可切柱状/折线/饼图 -->
       <t-button v-if="canChart" theme="default" variant="outline" @click="chartVisible = true">
-        <template #icon><t-icon name="chart-bar" /></template>图表
+        <template #icon><t-icon name="chart-bar" /></template>{{ $t('图表') }}
       </t-button>
       <!-- 清空表（C-09）：仅开发模式出现；三重防护（DEV 编译剔除 + 输入 CLEAR + 端点鉴权） -->
       <t-button v-if="canClearTable" theme="danger" variant="text" :loading="clearing" @click="onClearTable">
-        <template #icon><t-icon name="delete" /></template>清空表
+        <template #icon><t-icon name="delete" /></template>{{ $t('清空表') }}
       </t-button>
       <!-- 列设置（C-04）：显隐 + 顺序 + 恢复默认，按 area/controller 落 localStorage -->
       <t-popup v-if="setting.enableColumnSetting !== false" trigger="click" placement="bottom-right">
@@ -122,8 +120,8 @@
         <template #content>
           <div class="col-setting">
             <div class="col-setting-head">
-              <b>列设置</b>
-              <t-link theme="primary" @click="resetColumns">恢复默认</t-link>
+              <b>{{ $t('列设置') }}</b>
+              <t-link theme="primary" @click="resetColumns">{{ $t('恢复默认') }}</t-link>
             </div>
             <div class="col-setting-list">
               <label v-for="c in allColumns" :key="String(c.colKey)" class="col-setting-item">
@@ -159,9 +157,9 @@
     >
       <template #operation="{ row }">
         <t-space>
-          <t-link v-if="canDetail" theme="default" @click="onDetail(row)">详情</t-link>
-          <t-link v-if="canEdit" theme="primary" @click="onEdit(row)">编辑</t-link>
-          <t-link v-if="canDelete" theme="danger" @click="onDelete(row)">删除</t-link>
+          <t-link v-if="canDetail" theme="default" @click="onDetail(row)">{{ $t('详情') }}</t-link>
+          <t-link v-if="canEdit" theme="primary" @click="onEdit(row)">{{ $t('编辑') }}</t-link>
+          <t-link v-if="canDelete" theme="danger" @click="onDelete(row)">{{ $t('删除') }}</t-link>
           <slot name="row-actions" :row="row" />
           <!-- 内置功能：声明式额外行操作（吊销令牌 / 强制下线 / 立即执行 / 值集配置），
                配置见 src/entityActions.ts；未配置的实体零渲染、零请求。 -->
@@ -196,9 +194,9 @@
     >
       <template #operation="{ row }">
         <t-space>
-          <t-link v-if="canDetail" theme="default" @click="onDetail(row)">详情</t-link>
-          <t-link v-if="canEdit" theme="primary" @click="onEdit(row)">编辑</t-link>
-          <t-link v-if="canDelete" theme="danger" @click="onDelete(row)">删除</t-link>
+          <t-link v-if="canDetail" theme="default" @click="onDetail(row)">{{ $t('详情') }}</t-link>
+          <t-link v-if="canEdit" theme="primary" @click="onEdit(row)">{{ $t('编辑') }}</t-link>
+          <t-link v-if="canDelete" theme="danger" @click="onDelete(row)">{{ $t('删除') }}</t-link>
           <slot name="row-actions" :row="row" />
           <!-- 内置功能：声明式额外行操作（吊销令牌 / 强制下线 / 立即执行 / 值集配置），
                配置见 src/entityActions.ts；未配置的实体零渲染、零请求。 -->
@@ -216,7 +214,7 @@
 
     <!-- 底部（内联，对应魔方 MVC 的 _List_Footer.cshtml）：统计行 + 记录数，setting.enableFooter 控制 -->
     <div v-if="footerVisible" class="cube-list-footer">
-      <span v-if="pagination.total != null">共 {{ pagination.total }} 条</span>
+      <span v-if="pagination.total != null">{{ $t('共{p1}条', { p1: pagination.total }) }}</span>
       <span v-if="statText">{{ statText }}</span>
       <!-- ▼ 覆盖点 L2：底部扩展（对标 MVC 分部视图覆盖，统计补充说明 / 合计行） -->
       <slot name="footer-extra" />
@@ -257,6 +255,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/locales';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import {
   buildColumns,
@@ -560,9 +559,9 @@ const canClearTable = computed(() => import.meta.env.DEV && canDelete.value);
 async function onClearTable() {
   const ok = await new Promise<boolean>((resolve) => {
     const dlg = DialogPlugin.confirm({
-      header: '清空整张表（不可撤销）',
-      body: '此操作将删除该实体的全部记录，与筛选条件无关。点击确认后还需输入 CLEAR 二次确认。',
-      confirmBtn: { content: '确认清空', theme: 'danger' },
+      header: t('清空整张表（不可撤销）'),
+      body: t('此操作将删除该实体的全部记录，与筛选条件无关。点击确认后还需输入 CLEAR 二次确认。'),
+      confirmBtn: { content: t('确认清空'), theme: 'danger' },
       onConfirm: () => {
         dlg.destroy();
         resolve(true);
@@ -649,15 +648,15 @@ async function onExportPick(option: { value?: string | number | Record<string, a
 /** 删除全部：二次确认 + 明确写清「按当前条件」而非清空整表 */
 async function onDeleteAll() {
   if (!hasAppliedQuery.value) {
-    MessagePlugin.warning('请先设置筛选条件；清空整表属开发模式动作（C-09）。');
+    MessagePlugin.warning(t('请先设置筛选条件；清空整表属开发模式动作（C-09）。'));
     return;
   }
   const confirmed = await new Promise<boolean>((resolve) => {
     const dlg = DialogPlugin.confirm({
-      header: '删除全部匹配记录',
-      body: '将删除当前查询条件匹配的全部记录，且不可撤销。确认继续？',
+      header: t('删除全部匹配记录'),
+      body: t('将删除当前查询条件匹配的全部记录，且不可撤销。确认继续？'),
       theme: 'danger',
-      confirmBtn: '确认删除',
+      confirmBtn: t('确认删除'),
       onConfirm: () => {
         dlg.hide();
         resolve(true);
@@ -898,11 +897,11 @@ function onDetail(row: any) {
 async function onDelete(row: any) {
   const id = getRowKey(row);
   if (id == null) return;
-  const ok = await (window as any).confirm?.(`确认删除 ${row.name ?? row.Name ?? id} ?`) ?? true;
+  const ok = await (window as any).confirm?.(t('确认删除 {p1} ?', { p1: String(row.name ?? row.Name ?? id) })) ?? true;
   if (!ok) return;
   const r = await res.remove(id);
   if (r.code === 0) {
-    MessagePlugin.success('已删除');
+    MessagePlugin.success(t('已删除'));
     selectedKeys.value = selectedKeys.value.filter((k) => String(k) !== String(id));
     reloadAfterMutation();
   }
@@ -914,7 +913,7 @@ async function onDelete(row: any) {
  */
 async function onBatchDelete() {
   if (!selectedKeys.value.length) return;
-  const ok = await (window as any).confirm?.(`确认删除选中的 ${selectedKeys.value.length} 条记录 ?`) ?? true;
+  const ok = await (window as any).confirm?.(t('确认删除选中的 {p1} 条记录 ?', { p1: selectedKeys.value.length })) ?? true;
   if (!ok) return;
   let fail = 0;
   for (const id of selectedKeys.value) {
@@ -922,7 +921,7 @@ async function onBatchDelete() {
     if (r.code !== 0) fail++;
   }
   selectedKeys.value = [];
-  if (fail === 0) MessagePlugin.success('批量删除成功');
+  if (fail === 0) MessagePlugin.success(t('批量删除成功'));
   else MessagePlugin.warning(`批量删除完成，${fail} 条失败`);
   reloadAfterMutation();
 }

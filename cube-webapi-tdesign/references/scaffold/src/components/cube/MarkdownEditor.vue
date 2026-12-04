@@ -7,16 +7,16 @@
   <div class="md-editor">
     <div class="md-toolbar">
       <t-tabs v-model="view" :bordered="false" class="md-tabs">
-        <t-tab-panel value="split" label="分栏" />
-        <t-tab-panel value="edit" label="编辑" />
-        <t-tab-panel value="preview" label="预览" />
+        <t-tab-panel value="split" :label="$t('分栏')" />
+        <t-tab-panel value="edit" :label="$t('编辑')" />
+        <t-tab-panel value="preview" :label="$t('预览')" />
       </t-tabs>
       <div v-if="!disabled && view !== 'preview'" class="md-inserts">
         <t-tooltip v-for="s in snippets" :key="s.label" :content="s.tip">
           <button type="button" class="md-btn" @mousedown.prevent="insert(s.text)">{{ s.label }}</button>
         </t-tooltip>
       </div>
-      <span class="md-count">{{ modelValue.length }} 字符</span>
+      <span class="md-count">{{ $t('{p1}字符', { p1: modelValue.length }) }}</span>
     </div>
 
     <div class="md-body" :class="view">

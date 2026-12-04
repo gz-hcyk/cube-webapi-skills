@@ -27,6 +27,7 @@ import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import { getApi, postApi } from '@/api/http';
 import http from '@/api/http';
 import { normalizeRows } from '@/api/useEntityResource';
+import { t } from '@/locales';
 import DataProbe from './DataProbe.vue';
 
 const props = withDefaults(
@@ -186,8 +187,8 @@ async function download(row: any) {
 function remove(row: any) {
   const full = joinPath(path.value, row.__name);
   const dlg = DialogPlugin.confirm({
-    header: '删除确认',
-    body: `确定删除「${row.__name}」？该操作不可撤销。`,
+    header: t('删除确认'),
+    body: `${t('确定删除')}「${row.__name}」${t('？该操作不可撤销。')}`,
     theme: 'danger',
     onConfirm: async () => {
       dlg.hide();

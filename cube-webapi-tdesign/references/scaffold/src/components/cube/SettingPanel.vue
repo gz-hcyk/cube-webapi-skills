@@ -20,12 +20,12 @@
     <div class="setting-panel">
       <div class="sp-head">
         <t-icon name="setting" />
-        <span>个性化配置</span>
+        <span>{{ $t('个性化配置') }}</span>
       </div>
 
       <!-- 主题模式 -->
       <section class="sp-section">
-        <div class="sp-title">主题模式</div>
+        <div class="sp-title">{{ $t('主题模式') }}</div>
         <div class="sp-row">
           <button
             v-for="opt in modeOptions"
@@ -44,7 +44,7 @@
 
       <!-- 品牌色 -->
       <section class="sp-section">
-        <div class="sp-title">品牌主色</div>
+        <div class="sp-title">{{ $t('品牌主色') }}</div>
         <div class="sp-swatches">
           <button
             v-for="c in brandPresets"
@@ -55,7 +55,7 @@
             :title="c"
             @click="setting.set('brandColor', c)"
           />
-          <t-tooltip content="自定义颜色">
+          <t-tooltip :content="$t('自定义颜色')">
             <t-color-picker
               :value="setting.brandColor"
               :swatch-colors="brandPresets"
@@ -67,21 +67,21 @@
 
       <!-- 菜单布局 -->
       <section class="sp-section">
-        <div class="sp-title">菜单布局</div>
+        <div class="sp-title">{{ $t('菜单布局') }}</div>
         <t-radio-group
           :value="setting.layout"
           variant="default-filled"
           @change="onLayoutChange"
         >
-          <t-radio-button value="side">侧边</t-radio-button>
-          <t-radio-button value="top">顶部</t-radio-button>
+          <t-radio-button value="side">{{ $t('侧边') }}</t-radio-button>
+          <t-radio-button value="top">{{ $t('顶部') }}</t-radio-button>
         </t-radio-group>
       </section>
 
       <!-- 侧边栏折叠（仅侧边布局可用） -->
       <section class="sp-section">
         <div class="sp-title">
-          侧边栏折叠
+          {{ $t('侧边栏折叠') }}
           <t-switch
             :value="setting.collapsed"
             :disabled="setting.layout !== 'side'"
@@ -89,25 +89,25 @@
             @change="onCollapsedChange"
           />
         </div>
-        <div class="sp-hint" v-if="setting.layout !== 'side'">顶部布局下不可用</div>
+        <div class="sp-hint" v-if="setting.layout !== 'side'">{{ $t('顶部布局下不可用') }}</div>
       </section>
 
       <!-- 元素尺寸 -->
       <section class="sp-section">
-        <div class="sp-title">元素尺寸</div>
+        <div class="sp-title">{{ $t('元素尺寸') }}</div>
         <t-radio-group
           :value="compactValue"
           variant="default-filled"
           @change="onCompactChange"
         >
-          <t-radio-button value="default">默认</t-radio-button>
-          <t-radio-button value="compact">紧凑</t-radio-button>
+          <t-radio-button value="default">{{ $t('默认') }}</t-radio-button>
+          <t-radio-button value="compact">{{ $t('紧凑') }}</t-radio-button>
         </t-radio-group>
       </section>
 
       <!-- 界面语言（B-07）：即时切换词表 + TDesign 组件语言；<html lang> 与 Accept-Language 由 useLocale/http 同步 -->
       <section class="sp-section">
-        <div class="sp-title">界面语言</div>
+        <div class="sp-title">{{ $t('界面语言') }}</div>
         <t-radio-group
           :value="locale"
           variant="default-filled"
@@ -119,7 +119,7 @@
 
       <t-button theme="default" block class="sp-reset" @click="setting.reset()">
         <template #icon><t-icon name="rollback" /></template>
-        恢复默认
+        {{ $t('恢复默认') }}
       </t-button>
     </div>
   </t-drawer>

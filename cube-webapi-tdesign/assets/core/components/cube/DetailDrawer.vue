@@ -1,5 +1,5 @@
 <template>
-  <t-drawer :visible="visible" :header="title || '详情'" size="480px" @close="$emit('close')">
+  <t-drawer :visible="visible" :header="title || $t('详情')" size="480px" @close="$emit('close')">
     <!-- 多分组（category 命中）：分 tab 组织详情字段 -->
     <t-tabs v-if="useTabs" v-model="activeTab" theme="card" class="cube-category-tabs">
       <t-tab-panel v-for="g in groups" :key="g.category" :value="g.category" :label="g.category">
@@ -20,7 +20,7 @@
                 {{ c.text || '-' }}
               </span>
               <t-link v-else-if="c.kind === 'file'" :href="c.text || undefined" target="_blank" hover="color">
-                {{ c.text ? '下载/查看' : '-' }}
+                {{ c.text ? $t('下载/查看') : '-' }}
               </t-link>
               <span v-else-if="c.kind === 'icon'">
                 <t-icon v-if="c.text" :name="c.text" class="dc-icon" />
@@ -30,7 +30,7 @@
                 <t-tag v-for="(lb, i) in c.list" :key="i" theme="primary" variant="light">{{ lb }}</t-tag>
               </span>
               <span v-else-if="c.kind === 'mapped'">{{ c.text }}</span>
-              <t-tag v-else-if="c.kind === 'bool'" :theme="c.text === '是' ? 'success' : 'default'">{{ c.text }}</t-tag>
+              <t-tag v-else-if="c.kind === 'bool'" :theme="c.text === $t('是') ? 'success' : 'default'">{{ c.text }}</t-tag>
               <span v-else>{{ c.text }}</span>
             </t-descriptions-item>
           </template>
@@ -53,7 +53,7 @@
             {{ c.text || '-' }}
           </span>
           <t-link v-else-if="c.kind === 'file'" :href="c.text || undefined" target="_blank" hover="color">
-            {{ c.text ? '下载/查看' : '-' }}
+            {{ c.text ? $t('下载/查看') : '-' }}
           </t-link>
           <span v-else-if="c.kind === 'icon'">
             <t-icon v-if="c.text" :name="c.text" class="dc-icon" />
@@ -63,7 +63,7 @@
             <t-tag v-for="(lb, i) in c.list" :key="i" theme="primary" variant="light">{{ lb }}</t-tag>
           </span>
           <span v-else-if="c.kind === 'mapped'">{{ c.text }}</span>
-          <t-tag v-else-if="c.kind === 'bool'" :theme="c.text === '是' ? 'success' : 'default'">{{ c.text }}</t-tag>
+          <t-tag v-else-if="c.kind === 'bool'" :theme="c.text === $t('是') ? 'success' : 'default'">{{ c.text }}</t-tag>
           <span v-else>{{ c.text }}</span>
         </t-descriptions-item>
       </template>

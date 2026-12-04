@@ -14,21 +14,27 @@
  * 纪律：**不猜参数名**。三种键名（token / access_token / code）都兜底读，
  * 因为不同 OAuth 提供方与后端版本的命名并不统一；解析结果在 DEV 下用 DataProbe 摊开。
  */
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { t } from '@/locales';
 import { getRaw } from '@/api/http';
 import { getToken, normToken, setTokens } from '@/api/token';
 import AuthShell from '@/components/cube/AuthShell.vue';
 import DataProbe from '@/components/cube/DataProbe.vue';
 
 /* ═════════════════ L1：左栏品牌文案（按当前项目填写，禁技术栈话术） ═════════════════ */
-const BRAND = {
-  fallbackName: '魔方管理后台',
-  tagline: '账号 · 权限 · 数据 一站式管理',
-  title: '正在完成第三方登录',
-  subtitle: '正在校验授权信息，请稍候。',
-  highlights: ['授权信息仅用于登录校验', '不会读取第三方账号的其他数据', '如需解绑请前往个人资料'],
-};
+// J-01：品牌文案走词表
+const BRAND = computed(() => ({
+  fallbackName: t('魔方管理后台'),
+  tagline: t('账号 · 权限 · 数据 一站式管理'),
+  title: t('正在完成第三方登录'),
+  subtitle: t('正在校验授权信息，请稍候。'),
+  highlights: [
+    t('授权信息仅用于登录校验'),
+    t('不会读取第三方账号的其他数据'),
+    t('如需解绑请前往个人资料'),
+  ],
+}));
 
 const route = useRoute();
 const router = useRouter();
@@ -72,13 +78,13 @@ async function run() {
     try {
       setTokens(token, '', 0);
       status.value = 'ok';
-      message.value = '登录成功，正在进入工作台…';
+      message.value = t('登录成功，正在进入工作台…');
       // 稍作停顿让用户看到结果态，再整页跳转（保证 axios 拦截器按新令牌工作）
       window.setTimeout(() => router.replace('/dashboard'), 600);
       return;
     } catch (e: any) {
       status.value = 'fail';
-      message.value = e?.message || '保存登录状态失败';
+      message.value = e?.message || t('保存登录状态失败');
       return;
     }
   }
@@ -101,7 +107,7 @@ async function run() {
           .some((v) => typeof v === 'string' && v);
         if (ident) {
           status.value = 'ok';
-          message.value = '该第三方账号尚未绑定本地账号，请先注册。';
+          message.value = t('该第三方账号尚未绑定本地账号，请先注册。');
           const q = new URLSearchParams({ category: 'oauth' });
           for (const [k, keys] of [['username', ['username', 'userName', 'nickName', 'nickname']], ['email', ['email', 'mail']]] as const) {
             for (const key of keys) {
@@ -116,12 +122,12 @@ async function run() {
       }
       setTokens(d.accessToken, d.refreshToken, d.expireIn);
       status.value = 'ok';
-      message.value = '登录成功，正在进入工作台…';
+      message.value = t('登录成功，正在进入工作台…');
       window.setTimeout(() => router.replace('/dashboard'), 600);
       return;
     } catch (e: any) {
       status.value = 'fail';
-      message.value = e?.message || '授权校验失败';
+      message.value = e?.message || t('授权校验失败');
       return;
     }
   }
@@ -129,12 +135,12 @@ async function run() {
   // ③ 无令牌无授权码：可能已登录（从别处跳来），否则视为失败
   if (getToken()) {
     status.value = 'ok';
-    message.value = '已登录，正在进入工作台…';
+    message.value = t('已登录，正在进入工作台…');
     window.setTimeout(() => router.replace('/dashboard'), 400);
     return;
   }
   status.value = 'fail';
-  message.value = '未收到授权信息，请重新登录';
+  message.value = t('未收到授权信息，请重新登录');
 }
 
 function goLogin() {

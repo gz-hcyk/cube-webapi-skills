@@ -1,9 +1,9 @@
 <template>
   <t-dialog
     :visible="true"
-    :header="editId == null ? '新增' : '编辑'"
+    :header="editId == null ? $t('新增') : $t('编辑')"
     width="760px"
-    :confirm-btn="{ content: editId == null ? '新增' : '保存', theme: 'primary' }"
+    :confirm-btn="{ content: editId == null ? $t('新增') : $t('保存'), theme: 'primary' }"
     @close="$emit('close')"
     @confirm="onConfirm"
   >
@@ -108,7 +108,7 @@
                 v-else-if="item.control === 'html'"
                 v-model="formData[item.name]"
                 :disabled="item.disabled"
-                placeholder="支持加粗/列表/链接等基础格式"
+                :placeholder="$t('支持加粗/列表/链接等基础格式')"
               />
 
               <!-- 图像（itemType=image）：图片上传组件，支持上传/回显/删除，值回写为 URL 字符串 -->
@@ -140,7 +140,7 @@
                 v-model="formData[item.name]"
                 type="text"
                 :maxlength="item.maxlength"
-                :placeholder="item.placeholder || '请输入邮箱'"
+                :placeholder="item.placeholder || $t('请输入邮箱')"
                 :disabled="item.disabled"
               />
 
@@ -150,7 +150,7 @@
                 v-model="formData[item.name]"
                 type="tel"
                 :maxlength="item.maxlength"
-                :placeholder="item.placeholder || '请输入手机号'"
+                :placeholder="item.placeholder || $t('请输入手机号')"
                 :disabled="item.disabled"
               />
 
@@ -160,7 +160,7 @@
                 v-model="formData[item.name]"
                 type="url"
                 :maxlength="item.maxlength"
-                :placeholder="item.placeholder || '请输入网址'"
+                :placeholder="item.placeholder || $t('请输入网址')"
                 :disabled="item.disabled"
               />
 
@@ -214,11 +214,11 @@
                 <t-input
                   :model-value="lovLabels[item.name] || ''"
                   readonly
-                  :placeholder="item.placeholder || '请选择'"
+                  :placeholder="item.placeholder || $t('请选择')"
                   :disabled="item.disabled"
                   @click="openLov(item)"
                 />
-                <t-button theme="default" variant="outline" :disabled="item.disabled" @click="openLov(item)">选择</t-button>
+                <t-button theme="default" variant="outline" :disabled="item.disabled" @click="openLov(item)">{{ $t('选择') }}</t-button>
               </div>
 
               <!-- 默认：文本输入 -->
@@ -243,7 +243,7 @@
     <t-dialog
       v-if="lovActive"
       :visible="true"
-      header="选择数据"
+      :header="$t('选择数据')"
       width="640px"
       @close="lovActive = null"
       @confirm="confirmLov"
@@ -265,6 +265,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/locales';
 import { computed, reactive, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 // TDesign 官方类型从包根导入（铁律 R5）：
@@ -594,7 +595,7 @@ async function openLov(item: any) {
     } else {
       const parsed = parseLovListCode(code);
       if (!parsed) {
-        MessagePlugin.warning('lovCode 无法解析，无法打开 LOV 选择器');
+        MessagePlugin.warning(t('lovCode 无法解析，无法打开 LOV 选择器'));
         lovActive.value = null;
         return;
       }
