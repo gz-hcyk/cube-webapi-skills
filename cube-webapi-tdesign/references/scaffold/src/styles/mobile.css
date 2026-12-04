@@ -1,0 +1,118 @@
+/* ============================ B-10 手机深度适配 ============================
+ * 三层结构：≤768 工具栏折行 / ≤640 对话框全屏化与 safe-area / pointer:coarse 触控目标。
+ * 与 BasicLayout 的 isNarrow（matchMedia）配合：布局切换在 JS，密度收缩在 CSS。
+ * 注意 tdesign 的宽度 prop 是内联 style：dialog width / drawer size 必须 !important 才能覆盖
+ * （dialog-card.mjs 把 props.width 算成内联 style；drawer 的 size 打在 __content-wrapper 内联）。
+ * iOS 刘海：viewport-fit=cover 时用 safe-area 让内容避开异形屏区域。 */
+
+@media (max-width: 768px) {
+  /* 列表页三段：navbar / 搜索 / 动作条 —— 手机上纵向堆叠 */
+  .cube-list-navbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .cube-search-bar,
+  .cube-list-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cube-search-bar .t-form__item,
+  .cube-search-bar .t-form {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cube-cell-tags {
+    max-width: 160px;
+  }
+
+  /* 分页：窄屏折行居中，jumper 不与页码挤一行 */
+  .cube-list-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cube-list-footer .t-pagination {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 对话框全屏化：480px 定宽（width prop 内联）在手机上挤压不可用 */
+  .t-dialog.t-dialog--default {
+    width: 94vw !important;
+    max-width: 94vw !important;
+    margin-top: 4vh !important;
+  }
+
+  /* 抽屉（DetailDrawer size=480px 内联）：92vw 留出把手指放进去的余量 */
+  .t-drawer .t-drawer__content-wrapper--right,
+  .t-drawer .t-drawer__content-wrapper--left {
+    width: 92vw !important;
+    max-width: 92vw !important;
+  }
+
+  /* 表格 fixed 列在窄屏易与横滚冲突，降级为自然横滚（fixed 列随内容一起滚） */
+  .t-table .t-table__cell--fixed-left,
+  .t-table .t-table__cell--fixed-right {
+    box-shadow: none;
+  }
+
+  /* 铃铛面板：vw 封顶防右溢出 */
+  .bell-panel {
+    width: min(320px, calc(100vw - 24px)) !important;
+  }
+
+  /* 多标签：手机上横向滚动比折行省空间 */
+  .cube-tabbar .tab-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .cube-tabbar .tab-scroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 触控目标：粗指针设备（手机/平板）下按钮/链接点击区加大。
+ * 44px 是 Apple HIG 建议；36px/32px 配合 gap 在表格密集场景是可用折中。 */
+@media (pointer: coarse) {
+  .t-button--size-small {
+    height: 32px;
+    padding: 0 14px;
+  }
+
+  .t-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 2px;
+  }
+
+  .t-radio,
+  .t-checkbox {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .t-tag--small {
+    min-height: 26px;
+  }
+}
+
+/* iOS 安全区：全屏布局下避开状态栏/底部黑条（需 viewport-fit=cover） */
+@media (max-width: 640px) {
+  .topbar {
+    padding-top: env(safe-area-inset-top, 0);
+    padding-left: max(env(safe-area-inset-left, 0), 12px);
+    padding-right: max(env(safe-area-inset-right, 0), 12px);
+  }
+
+  .content-body {
+    padding-bottom: max(env(safe-area-inset-bottom, 0), 12px);
+  }
+}

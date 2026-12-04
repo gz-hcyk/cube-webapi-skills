@@ -21,6 +21,9 @@ import '@/styles/tokens.css';
 import '@/styles/theme-dark.css';
 // 工程全局样式（reset + less 变量）：排在令牌之后、业务样式之前。
 import '@/styles/index.less';
+// B-10 手机深度适配（三层断点/对话框全屏化/触控目标/safe-area）：排在所有样式之后，
+// 断点与触控覆盖才能压过上面全部规则（含 tokens/theme-dark）。
+import '@/styles/mobile.css';
 
 const app = createApp(App);
 

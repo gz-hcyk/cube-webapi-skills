@@ -53,7 +53,7 @@
 | B-07 | 主题/布局/语言切换；语言更新 `html lang/dir` 与 `Accept-Language` | P1 | `SettingPanel.vue` + `theme/tokens.ts`（主题/布局 ✅）；语言见 `references/scaffold/src/locales/` | ✅（语言切换入 SettingPanel：vue-i18n 词表 + TDesign 组件语言 + html lang + Accept-Language；RTL 待接） |
 | B-08 | 403/404/加载页；401 跳登录 | P0 | `api/http.ts` 401 拦截 ✅；403/404 路由缺 | ✅（ErrorView + /403 /404 路由 + 403/429 注入式分流） |
 | B-09 | 响应式基础：2K/4K 不畸形，平板栅格，手机不破版 | P1 | SKILL §11.5（布局容器与表格横向滚动） | ✅（BasicLayout matchMedia 断点：1279 折侧栏/隐搜索，767 收内边距；CSS/JS 断点同步注释） |
-| B-10 | 手机深度适配：抽屉菜单/触屏/折叠屏 | P2 | 无 | ⬜ |
+| B-10 | 手机深度适配：抽屉菜单/触屏/折叠屏 | P2 | `styles/mobile.css` 三层适配（≤768 navbar/搜索/工具栏折行+分页居中；≤640 t-dialog 94vw 全屏化（width prop 内联需 !important）/t-drawer 92vw/铃铛面板 vw 封顶/TabBar 横滚/fixed 列阴影降级/iOS safe-area；pointer:coarse 触控目标 32px+）+ index.html viewport-fit=cover + isNarrow（matchMedia）布局切换（既有） | ✅ |
 
 ### 1.3 C 列表页
 
@@ -132,9 +132,9 @@
 | J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ✅（`utils/sanitize.ts`：白名单清理 + 极简 MD 渲染；AuthShell copyright 已接；Mermaid/上传提示未含） |
 | J-05 | UI/UX 设计先行：先定布局/配色/字体/间距/圆角再开发，禁止堆默认组件 | P0 | `references/design-tokens.md` + `theme/tokens.ts`（铁律 C2 三处同源） | ✅ |
 
-**现状汇总（60 条）**：✅ 57 ／ 🧩 2 ／ ⬜ 1。
+**现状汇总（60 条）**：✅ 58 ／ 🧩 2 ／ ⬜ 0。（⬜ 清零：F-04 与 B-10 已于批次九转 ✅。🧩 均为待端点/说明性项）
 
-- ⬜ 1 条：B-10 手机深度适配（P2）。F-04 移动端推送设备已于批次九转 ✅（同 element 版口径）。
+- ~~⬜ 1 条：B-10 手机深度适配（P2）~~：批次九补齐（styles/mobile.css 三层断点 + viewport-fit=cover）。F-04 移动端推送设备同批转 ✅（同 element 版口径）。
 - ~~🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）~~：2026-12-04 批次一已全部转 ✅，P0 门槛满足。
 
 ## 2. P0 门槛（交付前逐条实测，缺一不可）
