@@ -60,5 +60,9 @@
   "手机号": "Mobile",
   "问点什么吧。当前页面：{p1}": "Ask something. Current page: {p1}",
   "{p1}字符": "{p1} chars",
-  "{p1}未读": "{p1} unread"
+  "{p1}未读": "{p1} unread",
+  "实时推送已连接": "Live push connected",
+  "实时推送重连中": "Live push reconnecting",
+  "实时推送不可用，轮询兜底": "Live push unavailable, polling fallback",
+  "收到新通知": "New notification"
 }

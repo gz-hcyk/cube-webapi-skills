@@ -16,7 +16,16 @@
 
     <div class="bell-panel">
       <div class="bell-head">
-        <span>{{ $t('通知') }}</span>
+        <span class="bell-head__title">
+          {{ $t('通知') }}
+          <el-tooltip
+            v-if="streamState"
+            :content="streamState === 'connected' ? $t('实时推送已连接') : streamState === 'reconnecting' ? $t('实时推送重连中') : $t('实时推送不可用，轮询兜底')"
+            placement="top"
+          >
+            <span class="bell-conn" :class="'is-' + streamState" />
+          </el-tooltip>
+        </span>
         <el-tag v-if="unread > 0" type="danger" size="small" effect="light" round>{{ $t('{p1}未读', { p1: unread }) }}</el-tag>
       </div>
       <div v-if="!available" class="bell-empty bell-warn">{{ warnText }}</div>
@@ -43,6 +52,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { t } from '@/locales';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Bell } from '@element-plus/icons-vue';
@@ -52,6 +62,7 @@ import {
   markNotifyRead,
   type NotifyMessage,
   type NotifyStreamHandle,
+  type NotifyStreamState,
 } from '@/api/notify';
 
 const router = useRouter();
@@ -60,8 +71,29 @@ const available = ref(true); // 端点是否连通（首次失败后置 false，
 const warnText = ref('');
 const unread = ref(0);
 const recent = ref<NotifyMessage[]>([]);
+const streamState = ref<NotifyStreamState | null>(null); // null=SSE 未启用（端点未配置）
 let stream: NotifyStreamHandle | null = null;
 let timer: number | undefined;
+
+/**
+ * 可见性感知轮询（F-03/B-10）：后台标签页降频到 2 分钟省流量省电，
+ * 回到前台立即拉一次补上缺口。SSE 只是加速器，轮询是权威兜底。
+ */
+const POLL_VISIBLE_MS = 30_000;
+const POLL_HIDDEN_MS = 120_000;
+
+function restartPolling() {
+  if (timer) window.clearInterval(timer);
+  const interval = document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS;
+  timer = window.setInterval(() => {
+    if (!document.hidden) load();
+  }, interval);
+}
+
+function onVisibilityChange() {
+  if (!document.hidden) load();
+  restartPolling();
+}
 
 /** 最近 5 条（未读优先）—— 铃铛场景只展示「需要行动的」 */
 async function load() {
@@ -95,17 +127,24 @@ function goCenter() {
 
 onMounted(() => {
   load();
-  timer = window.setInterval(load, 30_000); // 轮询兜底（F-03：SSE 只是加速器，轮询是权威）
-  const s = connectNotifyStream((m) => {
-    if (!m.isRead) unread.value += 1;
-    recent.value.unshift(m);
-    ElMessage.info(m.title || '收到新通知');
-  });
+  restartPolling();
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  const s = connectNotifyStream(
+    (m) => {
+      if (!m.isRead) unread.value += 1;
+      recent.value.unshift(m);
+      ElMessage.info(m.title || t('收到新通知'));
+    },
+    (st) => {
+      streamState.value = st;
+    },
+  );
   stream = s;
 });
 
 onUnmounted(() => {
   if (timer) window.clearInterval(timer);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
   stream?.close();
 });
 
@@ -125,6 +164,27 @@ defineExpose({ unread: computed(() => unread.value) });
   justify-content: space-between;
   padding: 4px 4px 8px;
   font-weight: 600;
+}
+.bell-head__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* SSE 连接状态点：绿=正常 / 橙=重连中 / 灰=失败走轮询 */
+.bell-conn {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.bell-conn.is-connected {
+  background: var(--el-color-success);
+}
+.bell-conn.is-reconnecting {
+  background: var(--el-color-warning);
+}
+.bell-conn.is-failed {
+  background: var(--el-text-color-disabled);
 }
 .bell-empty {
   padding: 24px 8px;

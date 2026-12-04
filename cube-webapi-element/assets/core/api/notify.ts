@@ -145,18 +145,78 @@ export interface NotifyStreamHandle {
   close: () => void;
 }
 
-export function connectNotifyStream(onMessage: (m: NotifyMessage) => void): NotifyStreamHandle | null {
+/**
+ * F-03：SSE 连接状态。connected=正常收流；reconnecting=断线退避重连中；
+ * failed=连续重试耗尽（停止自动重试，等下次手动 connect 或刷新页面）。
+ */
+export type NotifyStreamState = 'connected' | 'reconnecting' | 'failed';
+
+/**
+ * 指数退避参数：0.5s 起，×2，封顶 30s；连续 6 次失败后停（约累计 63s），
+ * 避免端点失效时空转打后端。EventSource 的浏览器内建重连只覆盖网络层瞬断，
+ * 服务端返回非 200（503/404）时 EventSource 会直接死掉不再重试——这就是手动退避存在的理由。
+ */
+const STREAM_RETRY_MAX = 6;
+const STREAM_RETRY_BASE_MS = 500;
+const STREAM_RETRY_CAP_MS = 30_000;
+
+export function connectNotifyStream(
+  onMessage: (m: NotifyMessage) => void,
+  onState?: (s: NotifyStreamState) => void,
+): NotifyStreamHandle | null {
   if (!NOTIFY_STREAM_URL) return null; // 未证实端点：不启用，轮询兜底
-  const es = new EventSource(`${NOTIFY_STREAM_URL}?token=${encodeURIComponent(getToken() ?? '')}`);
-  es.onmessage = (ev) => {
-    try {
-      onMessage(JSON.parse(ev.data) as NotifyMessage);
-    } catch {
-      /* 非 JSON 心跳帧忽略 */
+  let es: EventSource | null = null;
+  let closed = false;
+  let attempt = 0;
+  let retryTimer: number | undefined;
+
+  const cleanup = () => {
+    if (es) {
+      es.onerror = null;
+      es.onopen = null;
+      es.onmessage = null;
+      es.close();
+      es = null;
     }
   };
-  // EventSource 断线自动重连是浏览器内建行为；onerror 无需手动重连逻辑
-  return { close: () => es.close() };
+
+  const connect = () => {
+    if (closed) return;
+    cleanup();
+    onState?.(attempt === 0 ? 'connected' : 'reconnecting');
+    es = new EventSource(`${NOTIFY_STREAM_URL}?token=${encodeURIComponent(getToken() ?? '')}`);
+    es.onopen = () => {
+      attempt = 0; // 连上即复位退避
+      onState?.('connected');
+    };
+    es.onmessage = (ev) => {
+      try {
+        onMessage(JSON.parse(ev.data) as NotifyMessage);
+      } catch {
+        /* 非 JSON 心跳帧忽略 */
+      }
+    };
+    es.onerror = () => {
+      cleanup();
+      if (closed) return;
+      attempt += 1;
+      if (attempt > STREAM_RETRY_MAX) {
+        onState?.('failed'); // 耗尽：显式交棒给轮询，不再自动重试
+        return;
+      }
+      const delay = Math.min(STREAM_RETRY_BASE_MS * 2 ** (attempt - 1), STREAM_RETRY_CAP_MS);
+      retryTimer = window.setTimeout(connect, delay);
+    };
+  };
+
+  connect();
+  return {
+    close: () => {
+      closed = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      cleanup();
+    },
+  };
 }
 
 /** H-06 通知发送负载（字段对齐 Notify 实体：category/title/content/url） */

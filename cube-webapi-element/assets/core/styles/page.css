@@ -373,3 +373,116 @@ html.compact .cube-page {
     justify-content: center;
   }
 }
+
+/* ============================ B-10 手机深度适配 ============================
+ * 三层结构：≤768 间距折行 / ≤640 对话框全屏化与顶栏精简 / pointer:coarse 触控目标。
+ * 与 BasicLayout 的 900px 抽屉断点配合：布局切换在 JS（matchMedia），密度收缩在 CSS。
+ * iOS 刘海：viewport-fit=cover 时用 safe-area 让内容避开异形屏区域。 */
+@media (max-width: 768px) {
+  .cube-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .cube-toolbar__left,
+  .cube-toolbar__right {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cube-toolbar__right {
+    justify-content: flex-start;
+  }
+
+  /* 搜索区展开后按钮组随行，避免手机上横向溢出 */
+  .cube-search .el-form-item__content {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cube-cell__tags {
+    max-width: 160px;
+  }
+
+  .cube-pager {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cube-pager .el-pagination {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  /* 对话框全屏化：手机上 50% 宽度的居中对话框内容挤压不可用 */
+  .el-dialog {
+    width: 94% !important;
+    max-width: 94% !important;
+    margin-top: 4vh !important;
+  }
+
+  .el-message-box {
+    width: 88% !important;
+    max-width: 88% !important;
+  }
+
+  .el-drawer:not(.is-vertical) {
+    width: 92% !important;
+  }
+
+  /* 表格 fixed 列在窄屏易与横滚冲突，降级为自然横滚（fixed 列随内容一起滚） */
+  .cube-table .el-table-fixed-column--right.is-first-column::before,
+  .cube-table .el-table-fixed-column--left.is-last-column::before {
+    box-shadow: none;
+  }
+
+  .cube-bell-popper {
+    width: min(340px, calc(100vw - 24px)) !important;
+  }
+
+  /* 多标签：手机上横向滚动比折行省空间 */
+  .cube-tabbar__list {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+}
+
+/* 触控目标：粗指针设备（手机/平板）下拉到 36px 起步，链接点击区加大。
+ * 44px 是 Apple HIG 建议；36px 配合 gap 在表格密集场景是可用折中。 */
+@media (pointer: coarse) {
+  :root {
+    --el-component-size: 36px;
+  }
+
+  .el-button--small {
+    height: 32px;
+    padding: 0 14px;
+  }
+
+  .el-link {
+    padding: 6px 2px;
+  }
+
+  .el-radio,
+  .el-checkbox {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+/* iOS 安全区：全屏布局下避开状态栏/底部黑条（需 viewport-fit=cover） */
+@media (max-width: 640px) {
+  .cube-header {
+    padding-top: env(safe-area-inset-top, 0);
+    padding-left: max(env(safe-area-inset-left, 0), 12px);
+    padding-right: max(env(safe-area-inset-right, 0), 12px);
+  }
+
+  .cube-content {
+    padding-bottom: max(env(safe-area-inset-bottom, 0), 12px);
+  }
+}

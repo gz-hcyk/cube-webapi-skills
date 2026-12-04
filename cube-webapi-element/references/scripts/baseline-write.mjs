@@ -2,7 +2,9 @@
 /**
  * 基线矩阵回写工具（capability-baseline.md）。
  * 用法：node baseline-write.mjs <skillRoot>
- * 断言式替换：任一锚点缺失即退出码 1，不做半截写入前先整体校验。
+ * 断言式替换：任一锚点缺失即整体退出（不写盘），防止半截回写。
+ * 锚点内容随批次演进；本文件是「基线回写的唯一入口」，勿用 bash 内联 node -e
+ * （反引号会被 shell 展开吞掉，历史已踩两次）。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,19 +18,16 @@ const rep = (a, b) => {
   s = s.replace(a, b);
 };
 
-rep('| H-05 | 文件管理 | P2 | 无 | ⬜ |',
-  '| H-05 | 文件管理 | P2 | `views/special/FileView.vue`（目录自适应 + 唯一 HTTP 层上传 + 下载/压缩/解压/删除 + DataProbe 摊开未知结构；已登记 special 表 /Admin/File） | ✅ |');
-rep('| H-06 | 数据库/模型/值集/作业/部件/通知发送 | P2 | 无 | ⬜ |',
-  '| H-06 | 数据库/模型/值集/定时作业/工作台部件/通知发送 | P2 | DbView（Backup/Download 架构）+ NotifySendView（NOTIFY_SEND_URL=null 显式降级）+ WidgetBoard；值集/定时作业/模型表无端点不做假页 | 🧩（数据库/通知/部件 ✅；值集/作业待端点） |');
-rep('| J-01 | 全量文案走词表即时切换；元数据本地化；RTL | P1 | 无 | ⬜ |',
-  '| J-01 | 全量文案走词表即时切换；元数据本地化；RTL | P1 | `j01-i18n-codemod.mjs`（ElMessage/ElMessageBox 上下文 + CRLF import 适配）全量迁移：模板 24 文件 / 纯文本键 239 / 参数化键 8，词表 zh 恒等 + en 译 ~120；后端下发菜单/字段名无端点显式降级；RTL=changeLocale 写 `<html dir>`（useLocale 批次六已做） | ✅（服务端数据多语言待端点） |');
-rep('| J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts`（零依赖白名单清理 + renderSafeMarkdown）已落地，编辑器/通知接线中 | 🧩 |',
-  '| J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts` 白名单清理 + renderSafeMarkdown（富文本/Markdown 编辑器提交前统一过闸）；Mermaid/上传前置校验未含 | ✅ |');
+// ── 批次八（2026-12-05）：B-10 手机深度适配 + F-03 SSE 补强 ──
+rep('| B-10 | 手机深度适配 | P2 | 无 | ⬜ |',
+  '| B-10 | 手机深度适配 | P2 | page.css 三层适配（≤768 工具栏折行/搜索全宽；≤640 对话框全屏化/TabBar 横滚/铃铛面板 vw 封顶/iOS safe-area；pointer:coarse 触控目标 36px+）+ viewport-fit=cover + 抽屉侧栏（既有 900px 断点） | ✅ |');
+rep('| F-03 | SSE 实时流 + 重连 + 轮询兜底 | P2 | `api/notify.ts`（NOTIFY_STREAM_URL=null 显式降级 + EventSource + 30s 轮询兜底） | ✅ |',
+  '| F-03 | SSE 实时流 + 重连 + 轮询兜底 | P2 | `api/notify.ts` 指数退避手动重连（0.5s 起 ×2 封顶 30s，6 次耗尽停并转 failed）+ 连接状态三态回调（connected/reconnecting/failed）+ 铃铛状态点显示 + 可见性感知轮询（后台 2min 降频/回前台立即补拉） | ✅ |');
 
 const m = s.match(/\*\*现状汇总（60 条）\*\*：✅ \d+ ／ 🧩 \d+ ／ ⬜ \d+。[^\n]*/);
 if (!m) { console.error('MISS summary'); process.exit(1); }
 s = s.replace(m[0],
-  '**现状汇总（60 条）**：✅ 52 ／ 🧩 5 ／ ⬜ 3。（批次七B/C 后：H-05/H-06 核心/J-01/J-04 → ✅。🧩：D-03 LOV/地区/时长、H-04 作业/值集部分、H-06 残项、A-06 说明性；⬜：B-10/F-04 移动端 P2 明确不做 + 图例行）');
+  '**现状汇总（60 条）**：✅ 54 ／ 🧩 5 ／ ⬜ 1。（批次八后：B-10 手机深度适配 → ✅、F-03 补强指数退避重连+可见性轮询 → ✅。🧩 均为待端点项：D-03 LOV/地区/时长、H-04 作业/值集、H-06 残项、A-06 说明性；⬜ 仅剩 F-04 移动端推送设备注册——依赖与 F-03 同源的未证实端点）');
 
 fs.writeFileSync(file, s, 'utf8');
 console.log('baseline OK (chars ' + orig.length + ' -> ' + s.length + ')');

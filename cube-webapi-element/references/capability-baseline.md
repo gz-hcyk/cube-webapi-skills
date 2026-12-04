@@ -56,7 +56,7 @@
 | B-07 | 主题/布局/语言切换 | P1 | 语言：`locales/`（自然键 i18n）+ `useLocale.ts` + BasicLayout 语言下拉（词表/组件库文案/`<html lang>`/Accept-Language 四处同步）+ App.vue el-config-provider | ✅ |
 | B-08 | 403/404/加载页 | P0 | `views/ErrorView.vue` + `NotFoundView.vue` + 路由 /403 /404 + `http.ts` 403/429 分流注入（main.ts） | ✅ |
 | B-09 | 响应式基础（2K/4K、平板、手机不破版） | P1 | §七 交付清单（900/560 窄屏验收）+ `BasicLayout` 断点 | ✅ |
-| B-10 | 手机深度适配 | P2 | 无 | ⬜ |
+| B-10 | 手机深度适配 | P2 | page.css 三层适配（≤768 工具栏折行/搜索全宽；≤640 对话框全屏化/TabBar 横滚/铃铛面板 vw 封顶/iOS safe-area；pointer:coarse 触控目标 36px+）+ viewport-fit=cover + 抽屉侧栏（既有 900px 断点） | ✅ |
 
 ### 1.3 C 列表页
 
@@ -101,7 +101,7 @@
 |---|---|:--:|---|:--:|
 | F-01 | 铃铛：未读数/最近消息/查看全部 | P1 | `components/cube/NotifyBell.vue`（30s 轮询 + 未读徽标 + 面板内显式降级） | ✅ |
 | F-02 | 消息中心：筛选/已读/处理/删除/偏好 | P1 | `views/NotifyCenterView.vue`（关键字/已读态/分类筛选 + 批量删除 + 降级指引卡；偏好设置未做） | ✅ |
-| F-03 | SSE 实时流 + 重连 + 轮询兜底 | P2 | `api/notify.ts`（NOTIFY_STREAM_URL=null 显式降级 + EventSource + 30s 轮询兜底） | ✅ |
+| F-03 | SSE 实时流 + 重连 + 轮询兜底 | P2 | `api/notify.ts` 指数退避手动重连（0.5s 起 ×2 封顶 30s，6 次耗尽停并转 failed）+ 连接状态三态回调（connected/reconnecting/failed）+ 铃铛状态点显示 + 可见性感知轮询（后台 2min 降频/回前台立即补拉） | ✅ |
 | F-04 | 移动端推送设备注册/注销 | P2 | 无 | ⬜ |
 
 ### 1.7 G 个人中心与安全
@@ -135,7 +135,7 @@
 | J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts` 白名单清理 + renderSafeMarkdown（富文本/Markdown 编辑器提交前统一过闸）；Mermaid/上传前置校验未含 | ✅ |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 52 ／ 🧩 5 ／ ⬜ 3。（批次七B/C 后：H-05/H-06 核心/J-01/J-04 → ✅。🧩：D-03 LOV/地区/时长、H-04 作业/值集部分、H-06 残项、A-06 说明性；⬜：B-10/F-04 移动端 P2 明确不做 + 图例行）
+**现状汇总（60 条）**：✅ 54 ／ 🧩 5 ／ ⬜ 1。（批次八后：B-10 手机深度适配 → ✅、F-03 补强指数退避重连+可见性轮询 → ✅。🧩 均为待端点项：D-03 LOV/地区/时长、H-04 作业/值集、H-06 残项、A-06 说明性；⬜ 仅剩 F-04 移动端推送设备注册——依赖与 F-03 同源的未证实端点）
 
 ## 2. P0 门槛（21 条，本技能现状）
 
