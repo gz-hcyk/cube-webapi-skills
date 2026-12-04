@@ -48,6 +48,13 @@ const router = createRouter({
           meta: { title: '消息中心' },
         },
         {
+          // G-01/G-02/G-03 个人中心与安全中心（B-03 入口的落点页；?tab=password 直达改密）
+          path: 'account',
+          name: 'account',
+          component: () => import('@/views/AccountView.vue'),
+          meta: { title: '个人中心' },
+        },
+        {
           // 后端菜单 url 归一化后形如 /Admin/User；带子路径的（/Admin/User/Detail）也能接住
           path: ':area/:controller/:rest(.*)*',
           name: 'entity',

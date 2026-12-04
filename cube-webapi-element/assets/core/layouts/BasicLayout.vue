@@ -90,12 +90,18 @@
                 <el-dropdown-item disabled>
                   <span class="cube-muted">已登录：{{ auth.username || '—' }}</span>
                 </el-dropdown-item>
+                <!-- B-03/G-01：个人中心入口（角色/资料/头像在 AccountView 内） -->
+                <el-dropdown-item command="account" divided>个人中心</el-dropdown-item>
+                <el-dropdown-item command="security">安全中心</el-dropdown-item>
                 <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
         </div>
       </header>
+
+      <!-- B-05 多标签：路由变化即开/激活标签；sessionStorage 恢复；首页固定 -->
+      <TabBar />
 
       <main class="cube-content">
         <router-view v-slot="{ Component }">
@@ -116,6 +122,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { ArrowDown, Expand, Fold, Moon, Search, Sunny } from '@element-plus/icons-vue';
 import MenuItems from '@/components/cube/MenuItems.vue';
 import SettingPanel from '@/components/cube/SettingPanel.vue';
+import TabBar from '@/components/cube/TabBar.vue';
 import NotifyBell from '@/components/cube/NotifyBell.vue';
 import TenantSwitcher from '@/components/cube/TenantSwitcher.vue';
 import { APP_TITLE, DEFAULT_ROUTE } from '@/config/app';
@@ -299,6 +306,14 @@ function toggleTheme() {
 }
 
 async function onCommand(command: string) {
+  if (command === 'account') {
+    router.push('/account');
+    return;
+  }
+  if (command === 'security') {
+    router.push('/account?tab=password');
+    return;
+  }
   if (command !== 'logout') return;
   try {
     await ElMessageBox.confirm('退出后需要重新登录，确定退出吗？', '退出登录', {

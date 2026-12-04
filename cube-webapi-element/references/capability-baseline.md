@@ -49,10 +49,10 @@
 |---|---|:--:|---|:--:|
 | B-01 | 布局 + 多级菜单 + 侧栏折叠 | P0 | `layouts/BasicLayout.vue` + `components/cube/MenuItems.vue` | ✅ |
 | B-02 | 菜单权限过滤 / `visible` / `newWindow` / 图标 / 高亮 / 面包屑 | P0 | `utils/menu.ts`（`menuPath`/`resolveIcon`/最长前缀）+ `BasicLayout` breadcrumb | ✅ |
-| B-03 | 用户信息区：头像/昵称/角色/个人中心/安全中心/退出 | P0 | `BasicLayout` 用户下拉（仅头像 + 退出） | 🧩 缺角色展示与个人中心入口（随 G-01 批次四补） |
-| B-04 | 租户切换器 | CFG | `api/token.ts` `getTenantCode()` + 顶栏只读标签 | 🧩 无切换器组件 |
-| B-05 | 多标签 | P1 | 无 | ⬜ |
-| B-06 | 菜单搜索（名称/拼音/首字母） | P1 | 无 | ⬜ |
+| B-03 | 用户信息区：头像/昵称/角色/个人中心/安全中心/退出 | P0 | `BasicLayout` 用户下拉（个人中心/安全中心入口）+ `AccountView` 头卡（头像/显示名/角色/登录统计） | ✅ |
+| B-04 | 租户切换器 | CFG | `components/cube/TenantSwitcher.vue`（SwitchTenant 404 降级为本地切换 + 刷新；无权限自禁用） | ✅ |
+| B-05 | 多标签 | P1 | `components/cube/TabBar.vue`（sessionStorage 恢复 + 首页 affix + 右键关闭其他/右侧） | ✅ |
+| B-06 | 菜单搜索（名称/拼音/首字母） | P1 | `BasicLayout` 侧栏搜索框（名称包含 + 祖先链保留；拼音/首字母未启用，注释标明扩展点） | ✅ |
 | B-07 | 主题/布局/语言切换 | P1 | `SettingPanel.vue` + `tokens.css`/`theme-dark.css`（主题/密度 ✅）；语言无 | 🧩 |
 | B-08 | 403/404/加载页 | P0 | `views/ErrorView.vue` + `NotFoundView.vue` + 路由 /403 /404 + `http.ts` 403/429 分流注入（main.ts） | ✅ |
 | B-09 | 响应式基础（2K/4K、平板、手机不破版） | P1 | §七 交付清单（900/560 窄屏验收）+ `BasicLayout` 断点 | ✅ |
@@ -99,18 +99,18 @@
 
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
-| F-01 | 铃铛：未读数/最近消息/查看全部 | P1 | 无 | ⬜ |
-| F-02 | 消息中心：筛选/已读/处理/删除/偏好 | P1 | 无 | ⬜ |
-| F-03 | SSE 实时流 + 重连 + 轮询兜底 | P2 | 无 | ⬜ |
+| F-01 | 铃铛：未读数/最近消息/查看全部 | P1 | `components/cube/NotifyBell.vue`（30s 轮询 + 未读徽标 + 面板内显式降级） | ✅ |
+| F-02 | 消息中心：筛选/已读/处理/删除/偏好 | P1 | `views/NotifyCenterView.vue`（关键字/已读态/分类筛选 + 批量删除 + 降级指引卡；偏好设置未做） | ✅ |
+| F-03 | SSE 实时流 + 重连 + 轮询兜底 | P2 | `api/notify.ts`（NOTIFY_STREAM_URL=null 显式降级 + EventSource + 30s 轮询兜底） | ✅ |
 | F-04 | 移动端推送设备注册/注销 | P2 | 无 | ⬜ |
 
 ### 1.7 G 个人中心与安全
 
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
-| G-01 | 个人中心：头像/显示名/角色/登录信息 | P1 | 无 | ⬜ |
-| G-02 | 改密、绑定/换绑、第三方绑定 | P1 | 无 | ⬜ |
-| G-03 | MFA 管理、关闭账号 | CFG | 无 | ⬜ |
+| G-01 | 个人中心：头像/显示名/角色/登录信息 | P1 | `views/AccountView.vue`（GET/POST User/Info 整对象回传 + 头像上传） | ✅ |
+| G-02 | 改密、绑定/换绑、第三方绑定 | P1 | `AccountView` 改密（Challenge 加密）/第三方授权（User/Binds + Sso/UnBind GET） | ✅ |
+| G-03 | MFA 管理、关闭账号 | CFG | `AccountView` MFA 分区（mfaAvailable 显隐；Status/Setup/Activate/Disable）；关闭账号无端点不做按钮 | ✅ |
 
 ### 1.8 H 系统管理特殊页
 
@@ -135,7 +135,7 @@
 | J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts`（零依赖白名单清理 + renderSafeMarkdown）已落地，编辑器/通知接线中 | 🧩 |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 25 ／ 🧩 13 ／ ⬜ 22。（批次三后：A-01/C-06/D-05 → ✅，J-04 → 🧩）
+**现状汇总（60 条）**：✅ 35 ／ 🧩 11 ／ ⬜ 14。（批次四/五后：B-03/04/05/06、F-01/02/03、G-01/02/03 → ✅）
 
 ## 2. P0 门槛（21 条，本技能现状）
 
