@@ -175,6 +175,10 @@ function attach(instance: AxiosInstance): void {
     const tenantId = getTenant();
     if (tenantId) config.headers.set('X-Tenant-Id', tenantId);
 
+    // B-07：语言偏好随请求头（按 localStorage 实时读取，避免 api 层依赖 i18n 模块成环）
+    const storedLocale = localStorage.getItem('cube-locale');
+    if (storedLocale) config.headers.set('Accept-Language', storedLocale.replace('_', '-'));
+
     return config;
   });
 

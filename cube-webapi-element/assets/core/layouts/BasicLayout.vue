@@ -73,6 +73,26 @@
           <!-- F-01 通知铃铛：未读数 30s 轮询 + SSE 可选加速；端点不可用时面板内显式降级 -->
           <NotifyBell />
 
+          <!-- B-07 语言切换：词表即时生效 + 组件库文案 + Accept-Language + <html lang> -->
+          <el-dropdown trigger="click" @command="changeLocale">
+            <span class="cube-lang" :title="'语言'">
+              <span class="cube-lang__label">{{ locale === 'zh_CN' ? '中' : 'EN' }}</span>
+              <el-icon :size="12"><ArrowDown /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="l in languageList"
+                  :key="l.value"
+                  :command="l.value"
+                  :class="{ 'is-active-lang': locale === l.value }"
+                >
+                  {{ l.label }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+
           <el-tooltip :content="isDark ? '切换到浅色' : '切换到深色'" placement="bottom">
             <el-button text circle class="cube-header__icon-btn" aria-label="切换主题" @click="toggleTheme">
               <el-icon :size="17"><component :is="isDark ? Sunny : Moon" /></el-icon>
@@ -112,6 +132,9 @@
 
     <!-- 外观设置：主题 / 品牌色 / 密度（E7 第三处接线，删了等于没做暗色） -->
     <SettingPanel />
+
+    <!-- I-01 AI 助手：悬浮球 + 抽屉对话；GetAiConfig 未开启时整体不渲染（显式降级） -->
+    <AiChatPanel />
   </div>
 </template>
 
@@ -125,6 +148,9 @@ import SettingPanel from '@/components/cube/SettingPanel.vue';
 import TabBar from '@/components/cube/TabBar.vue';
 import NotifyBell from '@/components/cube/NotifyBell.vue';
 import TenantSwitcher from '@/components/cube/TenantSwitcher.vue';
+import AiChatPanel from '@/components/cube/AiChatPanel.vue';
+import { languageList } from '@/locales';
+import { useLocale } from '@/locales/useLocale';
 import { APP_TITLE, DEFAULT_ROUTE } from '@/config/app';
 import { getTenantCode } from '@/api/token';
 import { useAuthStore } from '@/stores/auth';
@@ -157,6 +183,9 @@ const isNarrow = ref(false);
 
 const collapsed = computed(() => !isNarrow.value && setting.collapsed);
 const isDark = computed(() => setting.isDark);
+
+// B-07 语言切换（词表/组件库文案/<html lang>/Accept-Language 四处同步在 useLocale 内闭环）
+const { locale, changeLocale } = useLocale();
 const menus = computed<MenuNode[]>(() => auth.menus);
 
 /* ------------------------------ B-06 菜单搜索 ------------------------------ */
@@ -564,6 +593,32 @@ defineExpose({ leaves });
 .cube-tenant {
   font-family: var(--cube-font-mono);
   font-size: 11px;
+}
+
+/* B-07 语言切换触发器 */
+.cube-lang {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--cube-radius-control, 6px);
+  cursor: pointer;
+  color: var(--el-text-color-regular);
+  transition: background-color var(--cube-duration) var(--cube-ease);
+}
+.cube-lang:hover {
+  background: var(--el-fill-color-light);
+  color: var(--el-color-primary);
+}
+.cube-lang__label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+}
+:global(.is-active-lang) {
+  color: var(--el-color-primary);
+  font-weight: 600;
+  background: var(--el-color-primary-light-9);
 }
 
 .cube-user {

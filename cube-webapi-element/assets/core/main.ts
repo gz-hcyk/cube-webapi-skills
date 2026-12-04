@@ -1,7 +1,6 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import ElementPlus from 'element-plus';
-import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import * as ElementPlusIconsVue from '@element-plus/icons-vue';
 
 // 样式顺序不可调：组件库 → 组件库暗色 → 我们的令牌 → 页面骨架
@@ -13,6 +12,7 @@ import '@/styles/page.css';
 
 import App from './App.vue';
 import router from './router';
+import i18n from '@/locales';
 import { setForbiddenHandler, setRateLimitedHandler } from '@/api/http';
 import { useSettingStore } from '@/stores/setting';
 import { ElMessage } from 'element-plus';
@@ -36,7 +36,10 @@ for (const [name, component] of Object.entries(ElementPlusIconsVue)) {
 const pinia = createPinia();
 app.use(pinia);
 app.use(router);
-app.use(ElementPlus, { locale: zhCn });
+app.use(ElementPlus);
+
+// B-07/J-01：应用级 i18n（自然键方案）；组件库文案由 App.vue 的 el-config-provider 切换
+app.use(i18n);
 
 // 3) 外观偏好必须在挂载前生效，避免首屏白闪
 useSettingStore(pinia).load();

@@ -53,7 +53,7 @@
 | B-04 | 租户切换器 | CFG | `components/cube/TenantSwitcher.vue`（SwitchTenant 404 降级为本地切换 + 刷新；无权限自禁用） | ✅ |
 | B-05 | 多标签 | P1 | `components/cube/TabBar.vue`（sessionStorage 恢复 + 首页 affix + 右键关闭其他/右侧） | ✅ |
 | B-06 | 菜单搜索（名称/拼音/首字母） | P1 | `BasicLayout` 侧栏搜索框（名称包含 + 祖先链保留；拼音/首字母未启用，注释标明扩展点） | ✅ |
-| B-07 | 主题/布局/语言切换 | P1 | `SettingPanel.vue` + `tokens.css`/`theme-dark.css`（主题/密度 ✅）；语言无 | 🧩 |
+| B-07 | 主题/布局/语言切换 | P1 | 语言：`locales/`（自然键 i18n）+ `useLocale.ts` + BasicLayout 语言下拉（词表/组件库文案/`<html lang>`/Accept-Language 四处同步）+ App.vue el-config-provider | ✅ |
 | B-08 | 403/404/加载页 | P0 | `views/ErrorView.vue` + `NotFoundView.vue` + 路由 /403 /404 + `http.ts` 403/429 分流注入（main.ts） | ✅ |
 | B-09 | 响应式基础（2K/4K、平板、手机不破版） | P1 | §七 交付清单（900/560 窄屏验收）+ `BasicLayout` 断点 | ✅ |
 | B-10 | 手机深度适配 | P2 | 无 | ⬜ |
@@ -91,9 +91,9 @@
 
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
-| E-01 | 工作台：KPI/内容卡/监控曲线/快捷入口/个人信息/系统信息 | P1 | `views/DashboardView.vue`（快捷入口 + 概览） | 🧩 监控曲线/系统信息缺 |
-| E-02 | 卡片布局：拖动/隐藏/保存/重置 | P1 | 无 | ⬜ |
-| E-03 | AI 诊断（管理员 + SSE） | P2 | 无 | ⬜ |
+| E-01 | 工作台：KPI/内容卡/监控曲线/快捷入口/个人信息/系统信息 | P1 | `views/special/ServerInfoView.vue`（概览键值自适应 + MonitorData 5s 轮询 echarts 折线 + 程序集/进程/变量表 + MemoryFree/Restart 二次确认） | ✅ |
+| E-02 | 卡片布局：拖动/隐藏/保存/重置 | P1 | `views/special/WidgetBoardView.vue`（分组/部件 HTML5 拖拽 + 上移下移 + 启用开关；端点自适应 + DataProbe；跨组拖拽显式拒绝） | ✅ |
+| E-03 | AI 诊断（管理员 + SSE） | P2 | `api/ai.ts` fetchAiDiagnose + ServerInfoView AI 诊断按钮（403/404 显式转述） | ✅ |
 
 ### 1.6 F 通知
 
@@ -128,14 +128,14 @@
 
 | 编号 | 要求（浓缩） | 等级 | 本技能落点 | 现状 |
 |---|---|:--:|---|:--:|
-| I-01 | AI 助手浮窗（配置开关 + SSE + 页面上下文） | P2 | 无 | ⬜ |
+| I-01 | AI 助手浮窗（配置开关 + SSE + 页面上下文） | P2 | `components/cube/AiChatPanel.vue`（GetAiConfig 开关判定，不可用不渲染 + fetch-SSE + 路由上下文 + setContext 桥） | ✅ |
 | J-01 | 全量文案走词表即时切换；元数据本地化；RTL | P1 | 无 | ⬜ |
 | J-02 | 加载/空/错/重试、操作反馈、危险确认、权限按钮显隐 | P1 | §5.7 权限表 + `ElMessage`/`ElMessageBox` + 三态提示 | 🧩 缺统一重试与危险确认文案规范 |
 | J-03 | 401/403/429；令牌只走 `Authorization` | P0 | `api/http.ts` 拦截 + `api/token.ts` | ✅ |
 | J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts`（零依赖白名单清理 + renderSafeMarkdown）已落地，编辑器/通知接线中 | 🧩 |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 35 ／ 🧩 11 ／ ⬜ 14。（批次四/五后：B-03/04/05/06、F-01/02/03、G-01/02/03 → ✅）
+**现状汇总（60 条）**：✅ 40 ／ 🧩 10 ／ ⬜ 10。（批次六后：B-07/E-01/E-02/E-03/I-01 → ✅）
 
 ## 2. P0 门槛（21 条，本技能现状）
 
@@ -185,7 +185,7 @@
 | SSO/OIDC 配置 | 单点登录入口与回跳 | 缺 |
 | `LoginConfig.enableTenant` / `Auth/Info.enableTenant` | 租户控件 | `token.ts` 已接 `X-Tenant`；切换器缺 |
 | `CubeSetting.EnableFileManager` | 文件管理菜单与页面 | 缺（H-05） |
-| `Site.features.ai.enabled` / `AISwitch` | AI 助手浮窗 | 缺（I-01） |
+| `Site.features.ai.enabled` / `AISwitch` | AI 助手浮窗 | `api/ai.ts` fetchAiConfig（多键自适应，不可用显式降级）（I-01 ✅） |
 
 > 开关关闭时**不渲染**。CFG 项在本技能内几乎全缺，接到 CFG 型项目要先评估工作量。
 

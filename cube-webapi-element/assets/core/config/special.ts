@@ -18,6 +18,10 @@ export const SPECIAL_VIEWS: Record<string, () => Promise<Component>> = {
   '/Admin/Star': () => import('@/views/special/ConfigHost.vue').then((m) => m.default),
   '/Admin/XCode': () => import('@/views/special/ConfigHost.vue').then((m) => m.default),
   '/Admin/Cube': () => import('@/views/special/ConfigHost.vue').then((m) => m.default),
+  // 服务器信息 / 运行监控（IndexController 非实体控制器；E-01/E-03）
+  '/Admin/Index': () => import('@/views/special/ServerInfoView.vue').then((m) => m.default),
+  // 工作台部件管理（WidgetController 非实体控制器；E-02）
+  '/Cube/Widget': () => import('@/views/special/WidgetBoardView.vue').then((m) => m.default),
 };
 
 /** 查表：命中返回视图加载器，未命中返回 undefined（EntityView 退回 ListPage） */
