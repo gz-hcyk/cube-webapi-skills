@@ -1,0 +1,28 @@
+{
+  "name": "cube-webapi-element-scaffold",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "node ../scripts/sync-scaffold.mjs",
+    "typecheck": "node ../scripts/sync-scaffold.mjs && vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
+    "axios": "^1.20.0",
+    "dayjs": "^1.11.23",
+    "echarts": "^6.1.0",
+    "element-plus": "^2.13.4",
+    "pinia": "^3.0.4",
+    "vue": "^3.5.39",
+    "vue-i18n": "^11.4.6",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.4",
+    "@vitejs/plugin-vue": "^6.0.8",
+    "typescript": "^5.9.2",
+    "vite": "^7.3.1",
+    "vue-tsc": "^3.3.6"
+  }
+}

@@ -290,8 +290,8 @@ function onReset() {
 
 /* ------------------------------ 排序 / 翻页 ------------------------------ */
 
-function onSortChange({ prop, order }: { prop: string; order: 'ascending' | 'descending' | null }) {
-  resource.changeSort(prop, order);
+function onSortChange(data: { prop: string | null; order: 'ascending' | 'descending' | null }) {
+  resource.changeSort(data.prop ?? '', data.order);
 }
 
 function reload() {
