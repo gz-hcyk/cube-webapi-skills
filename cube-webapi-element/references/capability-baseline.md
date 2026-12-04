@@ -102,7 +102,7 @@
 | F-01 | 铃铛：未读数/最近消息/查看全部 | P1 | `components/cube/NotifyBell.vue`（30s 轮询 + 未读徽标 + 面板内显式降级） | ✅ |
 | F-02 | 消息中心：筛选/已读/处理/删除/偏好 | P1 | `views/NotifyCenterView.vue`（关键字/已读态/分类筛选 + 批量删除 + 降级指引卡；偏好设置未做） | ✅ |
 | F-03 | SSE 实时流 + 重连 + 轮询兜底 | P2 | `api/notify.ts` 指数退避手动重连（0.5s 起 ×2 封顶 30s，6 次耗尽停并转 failed）+ 连接状态三态回调（connected/reconnecting/failed）+ 铃铛状态点显示 + 可见性感知轮询（后台 2min 降频/回前台立即补拉） | ✅ |
-| F-04 | 移动端推送设备注册/注销 | P2 | 无 | ⬜ |
+| F-04 | 移动端推送设备注册/注销 | P2 | `api/notify.ts` registerPushDevice/unregisterPushDevice（按清单口径 `/Notify/RegisterDevice`、`/UnregisterDevice`；deviceCode 前端生成持久化作幂等键）+ `NotifyCenterView` 推送设备卡片（注册/注销开关 + 状态标签 + 端点 404 显式降级指引；NOTIFY_DEVICE_REGISTER_URL 置 null 整卡隐藏） | ✅ |
 
 ### 1.7 G 个人中心与安全
 
@@ -135,7 +135,7 @@
 | J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts` 白名单清理 + renderSafeMarkdown（富文本/Markdown 编辑器提交前统一过闸）；Mermaid/上传前置校验未含 | ✅ |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 54 ／ 🧩 5 ／ ⬜ 1。（批次八后：B-10 手机深度适配 → ✅、F-03 补强指数退避重连+可见性轮询 → ✅。🧩 均为待端点项：D-03 LOV/地区/时长、H-04 作业/值集、H-06 残项、A-06 说明性；⬜ 仅剩 F-04 移动端推送设备注册——依赖与 F-03 同源的未证实端点）
+**现状汇总（60 条）**：✅ 55 ／ 🧩 5 ／ ⬜ 0。（批次九后：F-04 移动端推送设备注册/注销 → ✅，⬜ 清零。🧩 均为待端点/说明性项：D-03 LOV/地区/时长、H-04 作业/值集、H-06 残项、A-06 说明性、J-02 重试与危险确认规范残项）
 
 ## 2. P0 门槛（21 条，本技能现状）
 

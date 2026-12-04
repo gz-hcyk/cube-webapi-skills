@@ -105,6 +105,32 @@
         />
       </div>
     </el-card>
+
+    <!-- F-04：移动端推送设备注册/注销。端点常量置 null 时整卡隐藏 -->
+    <el-card v-if="pushEnabled" class="cube-card nc-push" shadow="never">
+      <div class="nc-push__row">
+        <div class="nc-push__info">
+          <div class="nc-push__title">
+            <span>{{ $t('移动端推送设备') }}</span>
+            <el-tag :type="pushRegistered ? 'success' : 'info'" size="small" effect="light" round>
+              {{ pushRegistered ? $t('已注册') : $t('未注册') }}
+            </el-tag>
+          </div>
+          <p class="nc-push__desc">
+            {{
+              pushRegistered
+                ? $t('设备码：{p1}。本机已加入推送通道，管理员发布的通知可送达此设备', { p1: deviceCode })
+                : $t('注册当前设备后，管理员发布的通知可通过推送通道送达本机（浏览器 / PWA）')
+            }}
+          </p>
+          <p v-if="pushWarn" class="nc-push__warn">{{ pushWarn }}</p>
+        </div>
+        <el-button v-if="!pushRegistered" type="primary" :loading="pushBusy" @click="onRegisterDevice">
+          {{ $t('注册本设备') }}
+        </el-button>
+        <el-button v-else :loading="pushBusy" plain @click="onUnregisterDevice">{{ $t('注销设备') }}</el-button>
+      </div>
+    </el-card>
   </section>
 </template>
 
@@ -114,7 +140,18 @@ import { t } from '@/locales';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Refresh, Search } from '@element-plus/icons-vue';
-import { deleteNotify, fetchNotifyPage, markNotifyRead, type NotifyMessage } from '@/api/notify';
+import {
+  collectDeviceInfo,
+  deleteNotify,
+  fetchNotifyPage,
+  getDeviceCode,
+  isDeviceRegisteredLocally,
+  markNotifyRead,
+  NOTIFY_DEVICE_REGISTER_URL,
+  registerPushDevice,
+  unregisterPushDevice,
+  type NotifyMessage,
+} from '@/api/notify';
 
 const router = useRouter();
 
@@ -235,6 +272,49 @@ async function onDeleteSelected() {
   }
 }
 
+/* --------------------------- F-04：推送设备注册/注销 --------------------------- */
+const pushEnabled = !!NOTIFY_DEVICE_REGISTER_URL;
+const pushBusy = ref(false);
+const pushRegistered = ref(isDeviceRegisteredLocally());
+const pushWarn = ref('');
+const deviceCode = ref(getDeviceCode());
+
+async function onRegisterDevice() {
+  pushBusy.value = true;
+  const r = await registerPushDevice(collectDeviceInfo());
+  pushBusy.value = false;
+  if (!r.ok) {
+    pushWarn.value = r.reason ?? '';
+    return;
+  }
+  pushRegistered.value = true;
+  pushWarn.value = '';
+  ElMessage.success(t('注册成功，本设备已加入推送通道'));
+}
+
+async function onUnregisterDevice() {
+  try {
+    await ElMessageBox.confirm(t('确认注销本设备的推送接收？注销后不再收到推送通知'), t('注销确认'), {
+      type: 'warning',
+      confirmButtonText: '注销',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger',
+    });
+  } catch {
+    return;
+  }
+  pushBusy.value = true;
+  const r = await unregisterPushDevice(deviceCode.value);
+  pushBusy.value = false;
+  if (!r.ok) {
+    pushWarn.value = r.reason ?? '';
+    return;
+  }
+  pushRegistered.value = false;
+  pushWarn.value = '';
+  ElMessage.success(t('已注销本设备'));
+}
+
 onMounted(reload);
 </script>
 
@@ -260,5 +340,35 @@ onMounted(reload);
 }
 .nc-unread {
   font-weight: 600;
+}
+/* F-04 推送设备卡片（B-10：≤768 折行，按钮换行不挤压信息区） */
+.nc-push {
+  margin-top: 14px;
+}
+.nc-push__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.nc-push__info {
+  flex: 1;
+  min-width: 0;
+}
+.nc-push__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.nc-push__desc {
+  margin: 6px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.nc-push__warn {
+  margin: 6px 0 0;
+  color: var(--el-color-danger);
+  font-size: 12px;
 }
 </style>
