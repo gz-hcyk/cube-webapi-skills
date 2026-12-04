@@ -48,10 +48,36 @@
             共 <b>{{ resource.total.value }}</b> 条
             <template v-if="resource.isTree.value">（树形结构，一次加载全部用于保持父子完整）</template>
           </span>
+          <!-- 批量条（C-08）：选中才出现，避免一排常驻危险按钮 -->
+          <template v-if="canBatch && selectedRows.length">
+            <el-divider direction="vertical" />
+            <span class="cube-batch__count">已选 <b>{{ selectedRows.length }}</b> 条</span>
+            <el-button v-if="resource.canDelete.value" link type="danger" :loading="batchDeleting" @click="onDeleteSelected">
+              删除选中
+            </el-button>
+            <el-button link @click="clearSelection">取消选择</el-button>
+          </template>
         </div>
         <div class="cube-toolbar__right">
           <el-tooltip content="导出当前筛选结果" placement="top">
             <el-button :icon="Download" text :loading="exporting" @click="onExport">导出</el-button>
+          </el-tooltip>
+          <!-- C-07 导入：一个入口，格式由后端识别（Excel/Csv/Json/Xml/Zip 原文件整份上传） -->
+          <el-tooltip v-if="resource.canEdit.value" content="导入 Excel/Csv/Json/Xml/Zip" placement="top">
+            <el-button :icon="Upload" text :loading="importing" @click="triggerImport">导入</el-button>
+          </el-tooltip>
+          <input
+            v-show="false"
+            ref="importInputRef"
+            type="file"
+            accept=".xlsx,.xls,.csv,.json,.xml,.zip"
+            @change="onImportFile"
+          />
+          <!-- C-08 删除全部：按**当前查询条件**删；无条件禁用（那是清空表，属 C-09 开发模式动作） -->
+          <el-tooltip v-if="resource.canDelete.value" content="删除当前查询条件命中的全部记录（需先设置筛选条件）" placement="top">
+            <el-button text type="danger" :icon="Delete" :disabled="!hasQueryCondition" :loading="deletingAll" @click="onDeleteAll">
+              删除全部
+            </el-button>
           </el-tooltip>
         </div>
       </div>
@@ -70,6 +96,7 @@
       </el-alert>
 
       <el-table
+        ref="tableRef"
         v-loading="resource.loading.value"
         class="cube-table"
         :data="tableData"
@@ -82,7 +109,16 @@
         highlight-current-row
         @sort-change="onSortChange"
         @row-dblclick="onRowDblclick"
+        @selection-change="onSelectionChange"
       >
+        <!-- C-08 批量操作列：只读/树表不渲染；row-key 必须配合 reserve-selection 跨页保留 -->
+        <el-table-column
+          v-if="canBatch"
+          type="selection"
+          width="42"
+          fixed="left"
+          :reserve-selection="true"
+        />
         <el-table-column
           v-for="col in columns"
           :key="col.prop"
@@ -192,16 +228,38 @@
       :can-edit="resource.canEdit.value"
       @edit="onEditFromDetail"
     />
+
+    <!-- C-07 导入结果：成功/失败行数 + 逐行错误（后端返回时才有） -->
+    <el-dialog v-model="importResultVisible" title="导入结果" width="560px" align-center>
+      <el-alert
+        :type="importResult.failed > 0 ? 'warning' : 'success'"
+        :title="importResult.message"
+        :closable="false"
+        show-icon
+      />
+      <div v-if="importResult.errors.length" class="import-errors">
+        <div class="import-errors__head">失败明细（{{ importResult.errors.length }} 条）</div>
+        <el-scrollbar max-height="240px">
+          <div v-for="(err, i) in importResult.errors" :key="i" class="import-errors__line">
+            {{ err }}
+          </div>
+        </el-scrollbar>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="importResultVisible = false">知道了</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Download, Plus, Refresh, RefreshLeft, Search } from '@element-plus/icons-vue';
+import { Delete, Download, Plus, Refresh, RefreshLeft, Search, Upload } from '@element-plus/icons-vue';
 import FieldControl from './FieldControl.vue';
 import FormDialog from './FormDialog.vue';
 import DetailDrawer from './DetailDrawer.vue';
+import { deleteAllByQuery, importEntityFile, type ImportOutcome } from '@/api/entityTransfer';
 import { serverUrl } from '@/api/http';
 import { useEntityResource } from '@/api/useEntityResource';
 import {
@@ -364,14 +422,147 @@ const exporting = ref(false);
 async function onExport() {
   exporting.value = true;
   try {
-    const params = toSearchParams(resource.searchFields.value, searchModel, props.searchParamMap);
-    if (keyword.value.trim()) params.Q = keyword.value.trim();
-    await resource.exportFile('csv', params);
+    await resource.exportFile('csv', currentQueryParams());
   } catch (e: any) {
     ElMessage.error(e?.message || '导出失败');
   } finally {
     exporting.value = false;
   }
+}
+
+/* ------------------------------ 导入 / 批量删除 ------------------------------ */
+
+/**
+ * 当前**已生效**的查询条件（点「查询」写入的那份）+ 关键词。
+ * 导出 / 导入后刷新 / 删除全部共用：必须与屏幕上看到的数据一致，
+ * 不能取搜索框草稿——用户改了条件没点查询时，草稿与列表是两份数据。
+ */
+function currentQueryParams(): Record<string, unknown> {
+  return { ...resource.activeParams.value, ...(keyword.value.trim() ? { Q: keyword.value.trim() } : {}) };
+}
+
+const hasQueryCondition = computed(() => {
+  const p = currentQueryParams();
+  return Object.keys(p).some((k) => {
+    const v = p[k];
+    return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
+  });
+});
+
+/* ----- C-07 导入 ----- */
+
+const importInputRef = ref<HTMLInputElement>();
+const importing = ref(false);
+const importResultVisible = ref(false);
+const importResult = reactive<ImportOutcome>({ success: 0, failed: 0, message: '', errors: [] });
+
+function triggerImport() {
+  importInputRef.value?.click();
+}
+
+async function onImportFile(ev: Event) {
+  const input = ev.target as HTMLInputElement;
+  const file = input.files?.[0];
+  // 同名文件连续导入时 change 不触发，必须清空 value
+  input.value = '';
+  if (!file) return;
+  importing.value = true;
+  try {
+    const outcome = await importEntityFile(resource.area.value, resource.controller.value, file);
+    Object.assign(importResult, outcome);
+    importResultVisible.value = true;
+    reload();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '导入失败');
+  } finally {
+    importing.value = false;
+  }
+}
+
+/* ----- C-08 批量删除 / 删除全部 ----- */
+
+const tableRef = ref();
+const selectedRows = ref<Record<string, any>[]>([]);
+const canBatch = computed(() => !resource.isTree.value && resource.canDelete.value && !resource.error.value);
+const batchDeleting = ref(false);
+const deletingAll = ref(false);
+
+function onSelectionChange(rows: Record<string, any>[]) {
+  selectedRows.value = rows;
+}
+
+function clearSelection() {
+  tableRef.value?.clearSelection();
+  selectedRows.value = [];
+}
+
+async function onDeleteSelected() {
+  const ids = selectedRows.value.map((r) => r.id).filter((id) => id !== undefined && id !== null);
+  if (!ids.length) {
+    ElMessage.warning('请先勾选要删除的记录');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定删除选中的 ${ids.length} 条记录吗？删除后不可恢复。`,
+      '批量删除确认',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' },
+    );
+  } catch {
+    return;
+  }
+  batchDeleting.value = true;
+  try {
+    await resource.removeMany(ids);
+    ElMessage.success(`已删除 ${ids.length} 条`);
+    clearSelection();
+    reload();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '批量删除失败');
+  } finally {
+    batchDeleting.value = false;
+  }
+}
+
+async function onDeleteAll() {
+  const params = currentQueryParams();
+  if (!hasQueryCondition.value) {
+    // 双保险：按钮已禁用，防止编程式调用绕过
+    ElMessage.warning('无查询条件时禁止「删除全部」——请先设置筛选条件');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定删除当前查询条件命中的全部记录吗？条件：${describeConditions(params)}。删除后不可恢复。`,
+      '删除全部确认',
+      { type: 'warning', confirmButtonText: '全部删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' },
+    );
+  } catch {
+    return;
+  }
+  deletingAll.value = true;
+  try {
+    const result = await deleteAllByQuery(resource.area.value, resource.controller.value, params);
+    ElMessage.success(result.message);
+    clearSelection();
+    reload();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '删除失败');
+  } finally {
+    deletingAll.value = false;
+  }
+}
+
+/** 把查询参数翻译成人话（确认框里展示，避免用户盲删） */
+function describeConditions(params: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue;
+    if (['pageIndex', 'pageSize', 'sort', 'desc'].includes(k)) continue;
+    const label = searchItems.value.find((it) => it.prop === k)?.label ?? k;
+    parts.push(`${label}=${Array.isArray(v) ? v.join(',') : String(v)}`);
+  }
+  return parts.length ? parts.join('、') : '（无）';
 }
 
 /* ------------------------------ 展示辅助 ------------------------------ */
@@ -397,5 +588,33 @@ defineExpose({ resource, reload, openCreate, openEdit });
 <style scoped>
 .cube-table-alert {
   margin-bottom: 12px;
+}
+
+.cube-batch__count {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.import-errors {
+  margin-top: 12px;
+}
+
+.import-errors__head {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.import-errors__line {
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--el-color-danger);
+  background: var(--el-fill-color-light);
+  border-radius: 4px;
+}
+
+.import-errors__line + .import-errors__line {
+  margin-top: 4px;
 }
 </style>

@@ -9,6 +9,9 @@ import BasicLayout from '@/layouts/BasicLayout.vue';
  * 关键设计：业务路由**只有一条** `/:area/:controller`。
  * 菜单来自后端，前端不再为每个实体注册路由——这是"模板继承"在路由层的体现。
  * 需要专属页面的控制器，再追加一条静态路由（静态优先于动态匹配）。
+ *
+ * B-08：`/403`、`/404` 是**静态路由 + 业务布局**下的错误页（403 要保住侧栏上下文）；
+ * `pathMatch` 兜底改跳 404 页，而不是静默重定向首页（用户不知道地址错了）。
  */
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -19,6 +22,12 @@ const router = createRouter({
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
       meta: { public: true, title: '登录' },
+    },
+    {
+      path: '/register',
+      name: 'register',
+      component: () => import('@/views/RegisterView.vue'),
+      meta: { public: true, title: '注册' },
     },
     {
       path: '/',
@@ -38,9 +47,21 @@ const router = createRouter({
           component: () => import('@/views/EntityView.vue'),
           props: true,
         },
+        {
+          // 403/404 挂在业务布局下：保住侧栏与顶栏，用户能直接导航回可用的页面
+          path: ':code(403|404)',
+          name: 'error',
+          component: () => import('@/views/ErrorView.vue'),
+          props: true,
+        },
       ],
     },
-    { path: '/:pathMatch(.*)*', redirect: DEFAULT_ROUTE },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('@/views/NotFoundView.vue'),
+      meta: { public: true, title: '页面不存在' },
+    },
   ],
 });
 

@@ -360,6 +360,8 @@ export function useEntityResource(options: EntityResourceOptions) {
     error,
     stat,
     lookups,
+    /** 已生效的查询条件（点「查询」才写入）——导出/删除全部必须用这份，不是搜索框草稿 */
+    activeParams,
     // 字段
     listFields,
     addFields,

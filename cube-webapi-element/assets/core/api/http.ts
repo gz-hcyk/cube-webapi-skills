@@ -78,6 +78,52 @@ function handleUnauthorized(): void {
   if (window.location.pathname !== LOGIN_PATH) window.location.href = LOGIN_PATH;
 }
 
+/**
+ * 403 / 429 的分流钩子（由 main.ts 注入，避免 api 层直接 import router 造成循环依赖）。
+ *
+ * 为什么不在拦截器里直接 `router.push('/403')`：router → 视图 → api/http 是既存依赖方向，
+ * 反向 import 会在打包时形成循环，且在路由未初始化阶段（首屏首次请求）拿到 undefined。
+ * 注入式写法只多一行接线，却让 api 层保持「零业务依赖」。
+ *
+ * ⚠️ 403 与 401 是**两件事**：401 掉线（清令牌回登录），403 只是没权限（留在原页、给可读解释）。
+ * 混为一谈的典型后果：越权点击后用户被踢回登录页，以为账号被停用。
+ */
+export interface HttpFaultInfo {
+  url?: string;
+  message?: string;
+  /** 429 时后端给出的建议等待秒数（Retry-After 头） */
+  retryAfter?: number;
+}
+type HttpFaultHandler = (info: HttpFaultInfo) => void;
+
+let forbiddenHandler: HttpFaultHandler | null = null;
+let rateLimitedHandler: HttpFaultHandler | null = null;
+
+/** 注册 403 处理（建议 `() => router.push('/403')`） */
+export function setForbiddenHandler(fn: HttpFaultHandler | null) {
+  forbiddenHandler = fn;
+}
+/** 注册 429 处理（建议 `(i) => ElMessage.warning(...)`） */
+export function setRateLimitedHandler(fn: HttpFaultHandler | null) {
+  rateLimitedHandler = fn;
+}
+
+function emitForbidden(info: HttpFaultInfo) {
+  try {
+    forbiddenHandler?.(info);
+  } catch {
+    /* 分流钩子自身的错误不吞掉原始请求错误 */
+  }
+}
+
+function emitRateLimited(info: HttpFaultInfo) {
+  try {
+    rateLimitedHandler?.(info);
+  } catch {
+    /* 同上 */
+  }
+}
+
 function isAuthEndpoint(url?: string): boolean {
   if (!url) return false;
   return (
@@ -139,6 +185,8 @@ function attach(instance: AxiosInstance): void {
       // 信封级错误：HTTP 200 但 code !== 0
       if (body && typeof body.code === 'number' && body.code !== 0) {
         if (body.code === 401) handleUnauthorized();
+        else if (body.code === 403) emitForbidden({ url: resp.config?.url, message: body.message });
+        else if (body.code === 429) emitRateLimited({ url: resp.config?.url, message: body.message });
         const err: any = new Error(body.message || '请求失败');
         err.code = body.code;
         err.fieldErrors = body.fieldErrors;
@@ -169,6 +217,17 @@ function attach(instance: AxiosInstance): void {
         handleUnauthorized();
       } else if (status === 401) {
         handleUnauthorized();
+      } else if (status === 403) {
+        // 403 不清令牌：用户已登录，只是无权限（踢回登录页 = 误导「账号被停用」）
+        emitForbidden({ url, message });
+        const err: any = new Error(message);
+        err.status = status;
+        err.code = body && typeof body === 'object' ? (body.code ?? status) : status;
+        if (body && typeof body === 'object' && body.fieldErrors) err.fieldErrors = body.fieldErrors;
+        return Promise.reject(err);
+      } else if (status === 429) {
+        const retryAfter = Number(error?.response?.headers?.['retry-after']);
+        emitRateLimited({ url, message, retryAfter: Number.isFinite(retryAfter) ? retryAfter : undefined });
       }
 
       // HTTP 403 的正文是魔方信封。不取 message 时页面只能看到 axios 的状态码句子。
