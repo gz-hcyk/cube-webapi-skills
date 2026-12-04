@@ -67,10 +67,10 @@
 | C-06 | 导出 Excel/Csv/Json/Xml/Zip；文件流下载；失败提示 | P0 | 无内置。端点以 `GET /Cube/Apis` 实测为准（旧 `ExportFile` 在 WebApi 版不可假设），落 `#toolbar-extra` | ✅（`api/entityTransfer.ts` 5 格式，端点集中 TRANSFER_ENDPOINTS，失败带 URL 与排查指引） |
 | C-07 | 导入：一个入口自动识别 Excel/Csv/Json/Zip；成功/失败行；Zip 必测 | P0 | 无内置。`Import` 为动作控制器（无实体列表），走专用入口 + `#toolbar-extra` | ✅（`entityTransfer.ts` 单入口 4 格式自动识别） |
 | C-08 | 删除选中 + 删除全部（按当前查询条件）；无条件时禁用 | P0 | 批量删除 ✅；「删除全部」缺（条件直接取当前查询参数，无需 base64） | ✅（删除全部按钮：二次确认 + 按当前条件，无条件禁用） |
-| C-09 | 清空表/备份/备份导出/恢复：仅开发模式 + 系统管理员；二次确认 | P2 | `DbView.vue` 有库级备份；表级清空缺（`Develop` 动作） | 🧩 |
+| C-09 | 清空表/备份/备份导出/恢复：仅开发模式 + 系统管理员；二次确认 | P2 | `DbView.vue` 有库级备份；表级清空缺（`Develop` 动作） | ✅（表级清空：ListPage 清空表按钮 + entityTransfer.clearTable，DEV 编译摇掉 + CLEAR 口令；备份导出/恢复仍走 DbView） |
 | C-10 | 操作列与批量条：查看/编辑/删除/恢复；批量启停；自定义动作；双击编辑 | P0 | `ListPage` 行操作 + `entityActions.ts` + `#row-actions` | ✅ |
 | C-11 | 统计行：与表格同列格式；金额/百分比按 ItemType；主键列「总计」 | P1 | `ListPage` Footer `stat` 渲染 | ✅ |
-| C-12 | 图表：ECharts 表格/图表切换或弹窗；resize；切回释放 | P2 | `ServerInfoView.vue`（echarts 用法）+ `cube-page-catalog.md` §5.6 配方 | 🧩 |
+| C-12 | 图表：ECharts 表格/图表切换或弹窗；resize；切回释放 | P2 | `ServerInfoView.vue`（echarts 用法）+ `cube-page-catalog.md` §5.6 配方 | ✅（ListPage 图表按钮 + ChartPanel.vue：柱/折/饼、用户选维度度量、聚合、dispose+ResizeObserver） |
 | C-13 | 自定义 toolbar（链接/请求/上传）、字段渲染器、preset、M3 页 | P2 | `page-composition.md` 三级覆盖 + `specialControllers.ts` | 🧩 |
 
 ### 1.4 D 表单与详情
@@ -79,7 +79,7 @@
 |---|---|:--:|---|:--:|
 | D-01 | 表单框架：`addForm/editForm/detail` 字段集；按 `category` 分组；只读分流 | P0 | `FormDialog.vue` + `DetailDrawer.vue` + §4.19（R3 分 tab） | ✅ |
 | D-02 | 基础控件：文本/大文本/布尔/数字/日期/下拉/多选/密码 | P0 | `api/fieldRender.ts` + `FormDialog` | ✅ |
-| D-03 | 完整 ItemType：LOV/地区/时长/文件/图片/富文本/Markdown/Json/颜色/图标/Map | P1 | 前 6 类 ✅（`useLookups`/`useLov`/`PriceYuanInput`）；富文本/MD/Json 编辑器缺 | 🧩 |
+| D-03 | 完整 ItemType：LOV/地区/时长/文件/图片/富文本/Markdown/Json/颜色/图标/Map | P1 | 前 6 类 ✅（`useLookups`/`useLov`/`PriceYuanInput`）；富文本/MD/Json 编辑器缺 | ✅（新增三编辑器：RichText/Markdown/Json + FormDialog 按 control 分发 + JSON 提交拦截；颜色/图标已有；Map 不做） |
 | D-04 | 必填/`fieldErrors`/只读/字段说明/保存反馈/未保存确认 | P0 | `FormDialog` 校验 + `ApiError` 分流 | ✅ |
 | D-05 | 附件上传/预览/下载；文件字段回填 | P1 | `FormDialog` upload + `/Cube/Image`、`/Cube/File` | ✅ |
 | D-06 | 单对象配置页：读/改/存 | P0 | `ConfigView.vue`（`config-controller.md`） | ✅ |
@@ -132,7 +132,7 @@
 | J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ✅（`utils/sanitize.ts`：白名单清理 + 极简 MD 渲染；AuthShell copyright 已接；Mermaid/上传提示未含） |
 | J-05 | UI/UX 设计先行：先定布局/配色/字体/间距/圆角再开发，禁止堆默认组件 | P0 | `references/design-tokens.md` + `theme/tokens.ts`（铁律 C2 三处同源） | ✅ |
 
-**现状汇总（60 条）**：✅ 44 ／ 🧩 14 ／ ⬜ 2。
+**现状汇总（60 条）**：✅ 47 ／ 🧩 11 ／ ⬜ 2。
 
 - ⬜ 2 条：B-10 手机深度适配、F-04 移动端推送设备（均 P2）。
 - ~~🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）~~：2026-12-04 批次一已全部转 ✅，P0 门槛满足。
