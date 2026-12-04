@@ -99,7 +99,7 @@
 | F-01 | 铃铛：未读数/最近消息/查看全部 | P1 | `BasicLayout` 已有「通知」入口位（无数据） | ✅（`NotifyBell.vue`：30s 轮询 + 徽标 + 下拉最近 5 条 + 查看全部） |
 | F-02 | 消息中心：分类/已读/时间/关键字筛选；已读/处理/删除；偏好 | P1 | 无 | ✅（`pages/NotifyCenterView.vue` 路由 /notify；端点不可用时显式降级卡） |
 | F-03 | SSE 实时流 + 断线重连 + 轮询兜底 | P2 | 无（SSE 手法见 §5.5 配方） | 🧩（`api/notify.ts` connectNotifyStream 骨架已就位：NOTIFY_STREAM_URL 证实端点后填入即启用，轮询兜底已在跑） |
-| F-04 | 移动端推送设备注册/注销 | P2 | 无 | ⬜ |
+| F-04 | 移动端推送设备注册/注销 | P2 | `api/notify.ts` registerPushDevice/unregisterPushDevice（按清单口径 `/Notify/RegisterDevice`、`/UnregisterDevice`；deviceCode 前端生成持久化作幂等键）+ `NotifyCenterView` 推送设备卡片（注册/注销 + DialogPlugin 确认 + 状态标签 + 端点 404 显式降级指引；NOTIFY_DEVICE_REGISTER_URL 置 null 整卡隐藏） | ✅ |
 
 ### 1.7 G 个人中心与安全
 
@@ -132,9 +132,9 @@
 | J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ✅（`utils/sanitize.ts`：白名单清理 + 极简 MD 渲染；AuthShell copyright 已接；Mermaid/上传提示未含） |
 | J-05 | UI/UX 设计先行：先定布局/配色/字体/间距/圆角再开发，禁止堆默认组件 | P0 | `references/design-tokens.md` + `theme/tokens.ts`（铁律 C2 三处同源） | ✅ |
 
-**现状汇总（60 条）**：✅ 56 ／ 🧩 2 ／ ⬜ 2。
+**现状汇总（60 条）**：✅ 57 ／ 🧩 2 ／ ⬜ 1。
 
-- ⬜ 2 条：B-10 手机深度适配、F-04 移动端推送设备（均 P2）。
+- ⬜ 1 条：B-10 手机深度适配（P2）。F-04 移动端推送设备已于批次九转 ✅（同 element 版口径）。
 - ~~🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）~~：2026-12-04 批次一已全部转 ✅，P0 门槛满足。
 
 ## 2. P0 门槛（交付前逐条实测，缺一不可）
