@@ -10,6 +10,17 @@
         <span v-show="!collapsed" class="cube-brand__name">{{ appTitle }}</span>
       </div>
 
+      <!-- B-06 菜单搜索：按名称过滤（展开态显示；命中父级自动带出子级） -->
+      <div v-show="!collapsed" class="cube-menu-search">
+        <el-input
+          v-model="menuKeyword"
+          :prefix-icon="Search"
+          placeholder="搜索菜单"
+          size="small"
+          clearable
+        />
+      </div>
+
       <el-scrollbar class="cube-sidebar__scroll">
         <div v-if="menuLoading" class="cube-menu-skeleton">
           <el-skeleton :rows="6" animated />
@@ -31,10 +42,14 @@
           @select="onSelect"
           @open="onOpen"
         >
-          <MenuItems :nodes="menus" />
+          <MenuItems :nodes="visibleMenus" />
         </el-menu>
 
-        <el-empty v-if="!menuLoading && !menuError && !menus.length" description="当前账号暂无可访问菜单" :image-size="72" />
+        <el-empty
+          v-if="!menuLoading && !menuError && !visibleMenus.length"
+          :description="menuKeyword ? '没有匹配的菜单' : '当前账号暂无可访问菜单'"
+          :image-size="72"
+        />
       </el-scrollbar>
     </aside>
 
@@ -52,7 +67,11 @@
         </div>
 
         <div class="cube-header__right">
-          <el-tag v-if="tenantCode" size="small" effect="plain" round class="cube-tenant">{{ tenantCode }}</el-tag>
+          <!-- B-04 租户切换器：登录响应头带过租户上下文才渲染；无权限时组件自降级为只读 -->
+          <TenantSwitcher v-if="tenantCode" compact />
+
+          <!-- F-01 通知铃铛：未读数 30s 轮询 + SSE 可选加速；端点不可用时面板内显式降级 -->
+          <NotifyBell />
 
           <el-tooltip :content="isDark ? '切换到浅色' : '切换到深色'" placement="bottom">
             <el-button text circle class="cube-header__icon-btn" aria-label="切换主题" @click="toggleTheme">
@@ -94,9 +113,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { ArrowDown, Expand, Fold, Moon, Sunny } from '@element-plus/icons-vue';
+import { ArrowDown, Expand, Fold, Moon, Search, Sunny } from '@element-plus/icons-vue';
 import MenuItems from '@/components/cube/MenuItems.vue';
 import SettingPanel from '@/components/cube/SettingPanel.vue';
+import NotifyBell from '@/components/cube/NotifyBell.vue';
+import TenantSwitcher from '@/components/cube/TenantSwitcher.vue';
 import { APP_TITLE, DEFAULT_ROUTE } from '@/config/app';
 import { getTenantCode } from '@/api/token';
 import { useAuthStore } from '@/stores/auth';
@@ -130,6 +151,30 @@ const isNarrow = ref(false);
 const collapsed = computed(() => !isNarrow.value && setting.collapsed);
 const isDark = computed(() => setting.isDark);
 const menus = computed<MenuNode[]>(() => auth.menus);
+
+/* ------------------------------ B-06 菜单搜索 ------------------------------ */
+
+const menuKeyword = ref('');
+
+/**
+ * 按关键字过滤菜单树（名称包含，大小写不敏感）。
+ * 命中叶子的**祖先链必须保留**（否则命中项没有分组上下文）；无关键字时原样返回。
+ * 拼音/首字母检索未启用（避免引入 pinyin 依赖）；有需要时可在此扩展 pinyin 匹配。
+ */
+const visibleMenus = computed<MenuNode[]>(() => {
+  const kw = menuKeyword.value.trim().toLowerCase();
+  if (!kw) return menus.value;
+  const filter = (nodes: MenuNode[]): MenuNode[] => {
+    const out: MenuNode[] = [];
+    for (const n of nodes) {
+      const kids = n.children?.length ? filter(n.children) : [];
+      const self = String(n.displayName ?? '').toLowerCase().includes(kw);
+      if (self || kids.length) out.push(kids.length ? { ...n, children: kids } : n);
+    }
+    return out;
+  };
+  return filter(menus.value);
+});
 const brandInitial = computed(() => appTitle.slice(0, 1).toUpperCase());
 const displayName = computed(() => auth.username || '未命名用户');
 const initial = computed(() => (auth.username || 'U').slice(0, 1).toUpperCase());
@@ -367,6 +412,15 @@ defineExpose({ leaves });
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--el-text-color-primary);
+}
+
+.cube-menu-search {
+  padding: 8px 12px 0;
+}
+
+.cube-menu-search :deep(.el-input__wrapper) {
+  background: var(--el-fill-color-light);
+  box-shadow: none;
 }
 
 .cube-sidebar__scroll {

@@ -41,6 +41,13 @@ const router = createRouter({
           meta: { title: '工作台' },
         },
         {
+          // F-02 消息中心：静态路由（不在后端菜单里，入口是顶栏铃铛）
+          path: 'notify',
+          name: 'notify',
+          component: () => import('@/views/NotifyCenterView.vue'),
+          meta: { title: '消息中心' },
+        },
+        {
           // 后端菜单 url 归一化后形如 /Admin/User；带子路径的（/Admin/User/Detail）也能接住
           path: ':area/:controller/:rest(.*)*',
           name: 'entity',
