@@ -93,7 +93,27 @@ async function run() {
       raw.value = env;
       if (env.code !== 0) throw new Error(env.message || '授权校验失败');
       const d = normToken(env.data ?? {});
-      if (!d.accessToken) throw new Error('授权成功但未返回令牌');
+      if (!d.accessToken) {
+        // A-06：后端识别到「第三方身份未绑定本地账号」时会返回身份预填信息（无令牌）。
+        // 带着身份字段跳注册页预填（category=oauth）；识别不出身份则维持失败态，不瞎猜。
+        const pend = (env.data ?? {}) as Record<string, unknown>;
+        const ident = [pend.username, pend.userName, pend.nickName, pend.nickname, pend.email, pend.mail]
+          .some((v) => typeof v === 'string' && v);
+        if (ident) {
+          status.value = 'ok';
+          message.value = '该第三方账号尚未绑定本地账号，请先注册。';
+          const q = new URLSearchParams({ category: 'oauth' });
+          for (const [k, keys] of [['username', ['username', 'userName', 'nickName', 'nickname']], ['email', ['email', 'mail']]] as const) {
+            for (const key of keys) {
+              const v = pend[key];
+              if (typeof v === 'string' && v) { q.set(k, v); break; }
+            }
+          }
+          window.setTimeout(() => router.replace(`/register?${q.toString()}`), 800);
+          return;
+        }
+        throw new Error('授权成功但未返回令牌');
+      }
       setTokens(d.accessToken, d.refreshToken, d.expireIn);
       status.value = 'ok';
       message.value = '登录成功，正在进入工作台…';

@@ -75,6 +75,8 @@ const router = createRouter({
         { path: 'account', name: 'account', component: AccountView },
         // 消息中心（F-02）：铃铛「查看全部」落地页
         { path: 'notify', name: 'notify-center', component: () => import('@/pages/NotifyCenterView.vue') },
+        // H-06 发布通知（骨架）：发送端点未证实时整页降级（按钮禁用 + 降级卡）
+        { path: 'notify-send', name: 'notify-send', component: () => import('@/pages/NotifySendView.vue') },
         // 通用实体页：Asset 区 26 个实体零新增页，均由元数据驱动
         { path: 'entity/:area/:controller', name: 'entity', component: EntityPage, props: true },
         // DEV 专用组件验证页（生产构建为空数组）

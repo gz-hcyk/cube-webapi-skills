@@ -24,6 +24,10 @@
               :name="item.name"
               :class="{ 'grid-full': item.full }"
             >
+              <!-- C-13 字段渲染覆盖槽：作用域插槽 { item, formData }，提供 fallback（默认控件链）。
+                   用法：<template #field="{ item, formData }"><your-control v-model="formData[item.name]" /></template>
+                   —— 整个默认控件链都作为兜底内容，不提供插槽内容时行为不变。 -->
+              <slot name="field" :item="item" :form-data="formData">
               <!-- 树形下拉（ParentID 等自引用树，选项来自同实体 Index，排除自身） -->
               <t-tree-select
                 v-if="item.control === 'tree-select'"
@@ -225,6 +229,7 @@
                 :placeholder="item.placeholder"
                 :disabled="item.disabled"
               />
+              </slot>
             </t-form-item>
           </div>
         </t-tab-panel>
@@ -310,6 +315,8 @@ const props = defineProps<{
   lovOptions?: Record<string, { value: string | number; label: string }[]>;
   /** LovController 列表型值集配置（lovCode=List.*），用于 LOV 弹窗表格的权威路径/列/搜索 */
   lovListConfig?: Record<string, import('../../api/useLov').LovListMeta>;
+  /** C-13 preset：新增（editId==null）时的预置默认值，逐键覆盖空表单初始值；编辑流不应用 */
+  preset?: Record<string, any> | null;
   /**
    * 图像字段（itemType=image）上传端点；默认取 VITE_UPLOAD_URL，兜底 `/{area}/{controller}/UploadFile`
    * （NewLife.Cube 官方契约：POST form-data，字段名 file，返回信封 data.url；/api 前缀由 http 实例 baseURL 承载，勿重复）。
@@ -447,6 +454,8 @@ watch(
     for (const it of items.value) {
       if (it.multiple || it.range) formData[it.name] = [];
     }
+    // C-13 preset：新增时应用预置默认值（编辑流由 row/getById 回填，不走 preset）
+    if (id == null && props.preset) Object.assign(formData, props.preset);
     // **编辑回填：接口优先（数据一致性）**
     // 列表行 row 可能是陈旧的（他人已改过），直接拿它回填并保存会**覆盖他人修改**。
     // 故有 id 时一律先 `res.getById(id)` 拉最新单条（真实后端 `/Detail?id=` 可用），

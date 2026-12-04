@@ -24,6 +24,13 @@ export const NOTIFY_BASE = '/api/Admin/Notify';
 /** F-03 SSE 推送端点。null = 未启用（上游未证实）。证实后填 '/api/Admin/Notify/stream' 之类 */
 export const NOTIFY_STREAM_URL: string | null = null;
 
+/**
+ * H-06 通知发送端点。null = 未证实 —— MVC 版魔方的「发布通知」在 WebApi 部署上
+ * 没有可假设的对应端点（可能是动作控制器也可能根本没有），**禁止编造**。
+ * 证实后填实际路径（如 '/api/Admin/Notify/Publish'），NotifySendView 的发送按钮才可用。
+ */
+export const NOTIFY_SEND_URL: string | null = null;
+
 export interface NotifyMessage {
   id: string | number;
   title?: string;
@@ -150,4 +157,25 @@ export function connectNotifyStream(onMessage: (m: NotifyMessage) => void): Noti
   };
   // EventSource 断线自动重连是浏览器内建行为；onerror 无需手动重连逻辑
   return { close: () => es.close() };
+}
+
+/** H-06 通知发送负载（字段对齐 Notify 实体：category/title/content/url） */
+export interface NotifySendPayload {
+  category?: string;
+  title: string;
+  content: string;
+  url?: string;
+}
+
+/**
+ * 发送/发布公告（H-06）。NOTIFY_SEND_URL 未证实时显式抛错（不静默、不编造）。
+ */
+export async function sendNotification(payload: NotifySendPayload): Promise<void> {
+  if (!NOTIFY_SEND_URL) {
+    throw new Error(
+      '通知发送端点未证实（api/notify.ts 的 NOTIFY_SEND_URL = null）。' +
+        '请以 GET /Cube/Apis 实测输出确认发送端点后填入常量，本页发送按钮才会启用。',
+    )
+  }
+  await http.post(NOTIFY_SEND_URL, payload)
 }

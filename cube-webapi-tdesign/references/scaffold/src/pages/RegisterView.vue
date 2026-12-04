@@ -19,7 +19,7 @@
  * 校验铁律 R2：优先用组件库内置校验类型（`{ type: 'email' }`），不手写正则重复实现。
  */
 import { computed, reactive, ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin, type SubmitContext } from 'tdesign-vue-next';
 import AuthShell from '@/components/cube/AuthShell.vue';
 import { useAuthStore, AuthCategory } from '@/stores/auth';
@@ -35,6 +35,17 @@ const BRAND = {
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
+
+/**
+ * A-06 OAuth 回跳注册预填：第三方登录未绑定本地账号时，SsoCallbackView 会带
+ * `category=oauth` + 身份预填字段（username/email）跳转过来。
+ * 注意口径：预填**只填空字段**（用户可改）；注册类别仍走 AuthCategory.Password ——
+ * 「注册即绑定」需要后端专用端点（如 Auth/OAuthRegister），未证实前不假装支持，
+ * 注册成功后绑定走 AccountView 的第三方授权页（Binds）手动完成。
+ */
+const oauthPrefill = computed(() => String(route.query.category ?? '') === 'oauth');
+const prefilled = ref(false);
 
 const config = ref<any>({});
 const loading = ref(false);
@@ -172,6 +183,21 @@ async function onSubmit(ctx: SubmitContext) {
 }
 
 onMounted(async () => {
+  // A-06：OAuth 回跳带来的身份预填（只填空字段，用户可改）
+  const q = route.query as Record<string, unknown>;
+  const pick = (...keys: string[]) => {
+    for (const k of keys) {
+      const v = q[k];
+      if (typeof v === 'string' && v) return v;
+    }
+    return '';
+  };
+  const u = pick('username', 'userName', 'nickName', 'nickname');
+  const m = pick('email', 'mail');
+  const p = pick('mobile', 'phone');
+  if (u && !form.username) { form.username = u; prefilled.value = true; }
+  if (m && !form.email) { form.email = m; prefilled.value = true; }
+  if (p && !form.mobile) { form.mobile = p; prefilled.value = true; }
   try {
     config.value = await auth.getLoginConfig();
   } catch {
@@ -210,6 +236,13 @@ function goLogin() {
 
       <!-- 注册表单 -->
       <t-form v-else :data="form" :rules="rules" label-width="0" @submit="onSubmit">
+        <!-- A-06：OAuth 回跳注册提示（预填身份，注册后到个人资料手动绑定） -->
+        <t-alert
+          v-if="oauthPrefill && prefilled"
+          class="oauth-hint"
+          theme="info"
+          message="已根据第三方授权信息预填账号资料（可修改）。注册成功后，请前往「个人资料 → 第三方授权」完成绑定。"
+        />
         <t-form-item name="username">
           <t-input v-model="form.username" placeholder="账号" size="large" clearable>
             <template #prefix-icon><t-icon name="user" /></template>

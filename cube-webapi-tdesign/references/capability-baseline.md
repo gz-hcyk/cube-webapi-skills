@@ -36,8 +36,8 @@
 | A-03 | 找回密码：按账号格式选渠道，两步重置 | CFG | `pages/ForgotPasswordView.vue` | ✅ |
 | A-04 | 激活：链接激活 + 验证码激活 + 重发 | CFG | `pages/ActivateView.vue` | ✅ ⚠️ 实测 6.15 无 `Auth/Activate`，页面显式降级 |
 | A-05 | 登录 `code=-7` 后 TOTP 二次验证 | CFG | `LoginView` 内 MFA 步骤 + `POST /Mfa/Verify` | ✅ |
-| A-06 | OAuth 回跳注册：预填 + `category=oauth` | CFG | `pages/SsoCallbackView.vue` + `Auth/OAuthPendingInfo` | 🧩 |
-| A-07 | SSO/OIDC/OAuth2 入口与回跳；第三方绑定/解绑 | CFG | `SsoCallbackView` + `cube-page-catalog.md` §5.4 | 🧩 |
+| A-06 | OAuth 回跳注册：预填 + `category=oauth` | CFG | SsoCallbackView 未绑定分支带身份字段跳 `/register?category=oauth`；RegisterView 只填空字段预填 + 降级提示（注册即绑定需未证实端点，绑定走 AccountView 手动） | ✅（骨架+降级） |
+| A-07 | SSO/OIDC/OAuth2 入口与回跳；第三方绑定/解绑 | CFG | 回跳三分支（token/code/error）已实现；绑定/解绑走 AccountView Binds（`User/Binds` 实测）+ `Sso/UnBind`（GET 实测） | ✅ |
 | A-08 | 退出登录：清状态回登录页 | P0 | `stores/auth.ts` logout + 顶栏用户菜单 | ✅ |
 
 ### 1.2 B 壳层与导航
@@ -71,7 +71,7 @@
 | C-10 | 操作列与批量条：查看/编辑/删除/恢复；批量启停；自定义动作；双击编辑 | P0 | `ListPage` 行操作 + `entityActions.ts` + `#row-actions` | ✅ |
 | C-11 | 统计行：与表格同列格式；金额/百分比按 ItemType；主键列「总计」 | P1 | `ListPage` Footer `stat` 渲染 | ✅ |
 | C-12 | 图表：ECharts 表格/图表切换或弹窗；resize；切回释放 | P2 | `ServerInfoView.vue`（echarts 用法）+ `cube-page-catalog.md` §5.6 配方 | ✅（ListPage 图表按钮 + ChartPanel.vue：柱/折/饼、用户选维度度量、聚合、dispose+ResizeObserver） |
-| C-13 | 自定义 toolbar（链接/请求/上传）、字段渲染器、preset、M3 页 | P2 | `page-composition.md` 三级覆盖 + `specialControllers.ts` | 🧩 |
+| C-13 | 自定义 toolbar（链接/请求/上传）、字段渲染器、preset、M3 页 | P2 | toolbar=#toolbar-extra（已有）；字段渲染器=FormDialog #field 作用域槽（整条默认控件链作兜底）；preset=FormDialog 新增 prop（仅新增流应用）；M3 页=路由任意嵌套即可，无需框架支持 | ✅ |
 
 ### 1.4 D 表单与详情
 
@@ -118,7 +118,7 @@
 | H-03 | 用户角色分配：主角色 + 角色组 | P1 | `FormDialog` 字段渲染（`roleId`/`roleIds` 走映射） | ✅（fieldRender 通用管线已覆盖：xxxID 去 ID 后缀映射 FK 下拉 = 主角色；multipleSelect → multi-select/lov-table-multi = 角色组，零特判） |
 | H-04 | 设置中心：5 个单对象配置 + 4 个列表型配置 | P1 | `ConfigView` ×5 + `pageNav.ts` `settingsNav()` | ✅ |
 | H-05 | 文件管理：浏览/上传/下载/删除/压缩/解压/复制/移动 | P2 | `FileView.vue` | ✅ |
-| H-06 | 数据库/模型/值集/定时作业/工作台部件/通知发送 | P2 | `DbView` ✅、`LovConfigDrawer` ✅、`WidgetBoardView` ✅、`CronJob` 走 ListPage ✅；模型/通知发送缺 | 🧩 |
+| H-06 | 数据库/模型/值集/定时作业/工作台部件/通知发送 | P2 | DbView/LovConfigDrawer/WidgetBoard/CronJob ✅；通知发送=NotifySendView 骨架（NOTIFY_SEND_URL 未证实→整页降级，填常量即启用）；模型表页 ⬜ 无端点不做假页 | 🧩（通知发送✅骨架；模型表待端点） |
 | H-07 | 特殊页降级：无 `/meta` 或接口型控制器显示说明页，不白屏 | P1 | `specialControllers.ts` + 三类控制器判定（`cube-page-catalog.md` §三） | ✅ |
 
 ### 1.9 I AI、J 体验与安全
@@ -132,7 +132,7 @@
 | J-04 | XSS 清理（HTML/Markdown/Mermaid）；上传类型/大小提示 | P1 | 无统一清理层 | ✅（`utils/sanitize.ts`：白名单清理 + 极简 MD 渲染；AuthShell copyright 已接；Mermaid/上传提示未含） |
 | J-05 | UI/UX 设计先行：先定布局/配色/字体/间距/圆角再开发，禁止堆默认组件 | P0 | `references/design-tokens.md` + `theme/tokens.ts`（铁律 C2 三处同源） | ✅ |
 
-**现状汇总（60 条）**：✅ 52 ／ 🧩 6 ／ ⬜ 2。
+**现状汇总（60 条）**：✅ 55 ／ 🧩 3 ／ ⬜ 2。
 
 - ⬜ 2 条：B-10 手机深度适配、F-04 移动端推送设备（均 P2）。
 - ~~🧩 中另有 5 条属 **P0**（B-08、C-05、C-06、C-07、C-08）~~：2026-12-04 批次一已全部转 ✅，P0 门槛满足。

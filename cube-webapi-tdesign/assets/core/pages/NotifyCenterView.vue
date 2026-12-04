@@ -22,6 +22,8 @@
           @change="reload"
         />
         <t-button theme="default" variant="outline" @click="reload">刷新</t-button>
+        <!-- H-06：发布通知入口（骨架页；端点未证实时页面内降级） -->
+        <t-button theme="primary" variant="outline" @click="router.push('/notify-send')">发布通知</t-button>
         <t-button theme="danger" variant="outline" :disabled="!selectedIds.length" @click="onDeleteSelected">
           删除（{{ selectedIds.length }}）
         </t-button>
