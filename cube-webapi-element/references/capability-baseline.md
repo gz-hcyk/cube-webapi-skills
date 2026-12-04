@@ -66,7 +66,7 @@
 | C-02 | 搜索区：模糊/布尔/枚举/数据源/日期区间/数值区间/地区/LOV | P0 | `ListPage` 搜索栏 + `buildFormItems`（须传 `lookups`） | ✅ |
 | C-03 | 表格列：全 ItemType + 超链接/虚拟列/颜色；列宽/对齐/横滚 | P0 | `buildColumns(list)` + `fieldRender.ts` | ✅ |
 | C-04 | 列设置：显隐/顺序/持久化/固定列 | P1 | `ListPage` 列设置弹层（显隐 + 拖拽/按钮排序 + 恢复默认；localStorage 按 area/controller，新增字段自动追加） | ✅ |
-| C-05 | 工具栏：添加/导入/导出/刷新/图表/高级；按权限显隐 | P0 | `ListPage` 工具栏（新增/刷新/导出 5 格式/导入/删除全部） | 🧩 缺图表/高级入口（随 C-04/C-12 批次六补） |
+| C-05 | 工具栏：添加/导入/导出/刷新/图表/高级；按权限显隐 | P0 | `ListPage` 工具栏（新增/刷新/导出 5 格式/导入/删除全部/图表/列设置/清空表 + 搜索展开收起即高级入口） | ✅ |
 | C-06 | 导出 Excel/Csv/Json/Xml/Zip；文件流；失败提示 | P0 | `api/entityTransfer.ts` downloadExport（5 格式 dropdown；文件名 RFC5987；JSON 错误体识别；404/405 显式指引） | ✅ |
 | C-07 | 导入：一个入口自动识别 4 格式；成功/失败行；Zip 必测 | P0 | `ListPage` 导入按钮 + `api/entityTransfer.ts` importEntityFile（multipart，结果对话框含逐行错误） | ✅ |
 | C-08 | 删除选中 + 删除全部（按当前查询条件） | P0 | `ListPage` 选择列（跨页保留）+ 批量条 + deleteAllByQuery（无生效条件禁用，确认框展示条件人话） | ✅ |
@@ -119,7 +119,7 @@
 | H-01 | 通用实体页：列表/表单/树表/只读 | P1 | `views/EntityView.vue` + `ListPage` | ✅ |
 | H-02 | 角色权限树 | P1 | `components/cube/RoleMenuEditor.vue`（§5.7.1） | ✅ |
 | H-03 | 用户角色分配（主角色 + 角色组） | P1 | `FieldControl` 映射下拉 | 🧩 |
-| H-04 | 设置中心（5 单对象 + 4 列表型） | P1 | 无（`ConfigView.vue` 不在资产） | ⬜ |
+| H-04 | 设置中心（5 单对象 + 4 列表型） | P1 | `ConfigView`×5 已注册（special.ts）；列表型：部件管理 ✅（WidgetBoard）、通知发送/作业/值集随 H-06 批次补 | 🧩 |
 | H-05 | 文件管理 | P2 | 无 | ⬜ |
 | H-06 | 数据库/模型/值集/作业/部件/通知发送 | P2 | 无 | ⬜ |
 | H-07 | 特殊页降级（不白屏/404） | P1 | `config/special.ts` SPECIAL_VIEWS 注册表 + `EntityView` 已默认查表命中（defineAsyncComponent） | ✅ |
@@ -135,7 +135,7 @@
 | J-04 | XSS 清理；上传类型/大小提示 | P1 | `utils/sanitize.ts`（零依赖白名单清理 + renderSafeMarkdown）已落地，编辑器/通知接线中 | 🧩 |
 | J-05 | UI/UX 设计先行（禁止堆默认组件） | P0 | E7 铁律 + `references/design-tokens.md` | ✅ |
 
-**现状汇总（60 条）**：✅ 48 ／ 🧩 10 ／ ⬜ 2。（批次七后：A-03/04/05/07、C-04/09/11/12 → ✅；B-10/F-04 移动端 P2 保持 ⬜）
+**现状汇总（60 条）**：✅ 49 ／ 🧩 3 ／ ⬜ 4。（批次七A 后：A-03/04/05/07、C-04/05/09/11/12 → ✅。剩：H-04 部分接线、H-05/H-06/J-01 待批次七B/C；B-10/F-04 移动端 P2 明确不做）
 
 ## 2. P0 门槛（21 条，本技能现状）
 
