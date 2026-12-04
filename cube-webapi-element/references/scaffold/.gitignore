@@ -2,3 +2,4 @@ node_modules
 dist
 src
 *.local
+package-lock.json
