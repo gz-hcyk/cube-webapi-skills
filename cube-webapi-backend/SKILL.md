@@ -24,6 +24,7 @@ argument-hint: 说明要做什么：新建 Area 并生成实体 CRUD API、控�
 | 挂链开号（业务实体→魔方 User 登录账号、初始密码+首登强制改密、批量补开） | `references/open-account.md` |
 | curl 冒烟探针脚本（登录→token→401 五步） | `references/curl-smoke.md` |
 | XCode 数据层机制（连接串/三级缓存/脏数据不落库/事务/批量无自增 ID/查询分页/分组统计/分表分库/读写分离/驱动缺陷） | `references/xcode-datalayer.md` |
+| Redis 缓存/队列注入（`AddRedisCacheProvider`、`ICacheProvider` 双库、分布式锁、幂等、管道、8 类坑） | `references/redis-di.md` |
 | 前端如何消费（camelize/normToken/登录页/代理） | `cube-webapi-tdesign` / `cube-webapi-element`（按前端栈择一；前端消费契约归其职责） |
 
 ## 版本与组件选型
@@ -52,6 +53,8 @@ argument-hint: 说明要做什么：新建 Area 并生成实体 CRUD API、控�
 **缺失时停止**：`project-architecture`、`xcode-data-modeling` 读不到时，停在对应元流程步骤。不要手写实体类或控制器，再当成 `xcode` 的生成结果。
 
 **XCode 运行时分野（已内化，不必外找）**：官方 XCode 手册 36 篇中与**写 `/api` 接口直接相关**的运行时机制（三级缓存失效语义、脏数据、事务、实体队列、批量、查询分页、分组统计、反向工程、分表分库、读写分离、DAL/无实体、驱动缺陷）已提炼进 **`references/xcode-datalayer.md`**，**不需要**等外部 `xcode-data-modeling` 技能才排障。它**不承担**建模语法（`Model.xml` 的 Table/Column/Index/Map/ShowIn）——那部分仍归 `xcode-data-modeling`。
+
+**缓存分工（别叠错层）**：实体缓存归 XCode（`Entity` 静态缓存 / `Meta.Cache` 列表 / `Meta.SingleCache` 单对象）；Redis 只承载**跨进程、多实例共享**的数据（会话、配置、幂等键、分布式锁、队列）。**禁止把实体列表再灌一层 Redis**——两套缓存各自过期会打架。Redis 的注册姿势（`NewLife.Redis.Extensions` + `AddRedisCacheProvider`）、缓存/队列分库、8 类坑与验收探针见 `references/redis-di.md`。
 
 ## 铁律：依赖先装后用、用前同步（不可违反）
 
