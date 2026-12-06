@@ -1,6 +1,6 @@
 ---
 name: cube-webapi-backend
-description: 使用 NewLife.Cube（魔方）第三代 WebApi 快速开放框架开发前后端分离的后台 REST API 时使用。适用场景：基于 EntityController/ReadOnlyEntityController/EntityTreeApiController/ControllerBaseX 暴露 /api 标准 CRUD 接口；用 GetFields/GetPage 字段元数据驱动动态列表/表单；配置 AddCube/UseCube 启动、数据层预热（EntityFactory.InitAll/InitConnection）、登录与 JWT（Auth/Login、Bearer/X-Token）；设计自定义权限体系（PermissionFlags 权限位、Menu 菜单、EntityAuthorize 鉴权、401/403）；实现数据范围权限（Role.DataScopes、IDataScope/DataScopeInterceptor、DataPermission 表达式、IFieldScope 脱敏）；多租户隔离、自定义业务权限（审批/下发指令等）、导出。触发词：魔方 WebApi、NewLife.Cube、Cube API、EntityController、GetFields、元数据驱动接口、权限位、数据权限、前后端分离后台、数据库预热、InitConnection。挂链开号场景触发词：给业务人员开登录账号、魔方建 User、初始密码、首登强制改密、批量补开账号。不适用于 MVC 服务器渲染后台（用 cube-mvc-backend）与前端页面生成（用 cube-webapi-tdesign）。触发词：生成部署包、生产部署包、发布部署包、上线部署、Linux+Nginx+systemd 反向代理、SQLite 部署、dotnet publish 跨平台、appsettings.Production、Nginx 反向代理模板、冒烟验证、新增实体验收、枚举 LOV 值集（SetLov）、外键映射字段、实体验收核查、魔方定时作业（CronJob/CubeJobBase，周期任务替代启动钩子）。
+description: 使用 NewLife.Cube（魔方）第三代 WebApi 快速开放框架开发前后端分离的后台 REST API 时使用。适用场景：基于 EntityController/ReadOnlyEntityController/EntityTreeApiController/ControllerBaseX 暴露 /api 标准 CRUD 接口；用 GetFields/GetPage 字段元数据驱动动态列表/表单；配置 AddCube/UseCube 启动、数据层预热（EntityFactory.InitAll/InitConnection）、登录与 JWT（Auth/Login、Bearer/X-Token）；设计自定义权限体系（PermissionFlags 权限位、Menu 菜单、EntityAuthorize 鉴权、401/403）；实现数据范围权限（Role.DataScopes、IDataScope/DataScopeInterceptor、DataPermission 表达式、IFieldScope 脱敏）；多租户隔离、自定义业务权限（审批/下发指令等）、导出。触发词：魔方 WebApi、NewLife.Cube、Cube API、EntityController、GetFields、元数据驱动接口、权限位、数据权限、前后端分离后台、数据库预热、InitConnection。挂链开号场景触发词：给业务人员开登录账号、魔方建 User、初始密码、首登强制改密、批量补开账号。不适用于 MVC 服务器渲染后台（用 cube-mvc-backend）与前端页面生成（用 cube-webapi-tdesign）。触发词：生成部署包、生产部署包、发布部署包、上线部署、Linux+Nginx+systemd 反向代理、SQLite 部署、dotnet publish 跨平台、appsettings.Production、Nginx 反向代理模板、冒烟验证、新增实体验收、枚举 LOV 值集（SetLov）、外键映射字段、实体验收核查、魔方定时作业（CronJob/CubeJobBase，周期任务替代启动钩子）。XCode 数据层排障触发词：更新不落库、脏数据、索引器赋值、三级/实体缓存不刷新、批量无自增 ID、PageParameter 分页、分表查不到、读写分离、tinyint(1)。
 agent_created: true
 argument-hint: 说明要做什么：新建 Area 并生成实体 CRUD API、控制器基类选型（CRUD/只读/树形/自定义）、定制字段元数据（GetFields/GetPage）、添加鉴权 Action 与自定义权限位、接入登录与 JWT、配置多租户与数据范围权限，还是排查 401/403/FieldErrors/路由 404 问题。
 ---
@@ -23,6 +23,7 @@ argument-hint: 说明要做什么：新建 Area 并生成实体 CRUD API、控�
 | 端到端示例（IoTHub：选型+数据范围+权限位+多租户） | `references/example-iothub.md` |
 | 挂链开号（业务实体→魔方 User 登录账号、初始密码+首登强制改密、批量补开） | `references/open-account.md` |
 | curl 冒烟探针脚本（登录→token→401 五步） | `references/curl-smoke.md` |
+| XCode 数据层机制（连接串/三级缓存/脏数据不落库/事务/批量无自增 ID/查询分页/分组统计/分表分库/读写分离/驱动缺陷） | `references/xcode-datalayer.md` |
 | 前端如何消费（camelize/normToken/登录页/代理） | `cube-webapi-tdesign` / `cube-webapi-element`（按前端栈择一；前端消费契约归其职责） |
 
 ## 版本与组件选型
@@ -42,11 +43,15 @@ argument-hint: 说明要做什么：新建 Area 并生成实体 CRUD API、控�
 
 > 本技能属**魔方 WebApi 版前后端分离架构**，**不依赖** `cube-mvc-backend`（MVC 服务器渲染版）——不要把它列入安装/同步核验对象。
 
+`newlife-xcode`（可选）：Biz 文件命名/参数顺序/拦截器字段表/`XCode.config` 等细节的外部权威；本仓库未内置，缺失时以 `references/xcode-datalayer.md` + 实测为准继续，不阻塞。
+
 `xcodetool` 的代码生成模板同样不在本仓库（见元流程末尾的外部缺口）。
 
 **获取方式**（不依赖 Windows 家目录）：打开或克隆 `https://github.com/NewLifeX/NewLife.Skills`，阅读 `.github/skills/<技能名>/SKILL.md`。浏览器直接打开该路径，或 `git clone` 后在仓库里读，都可以。不要把「拷到 `C:/Users/.../.workbuddy/skills`」写成唯一入口。
 
 **缺失时停止**：`project-architecture`、`xcode-data-modeling` 读不到时，停在对应元流程步骤。不要手写实体类或控制器，再当成 `xcode` 的生成结果。
+
+**XCode 运行时分野（已内化，不必外找）**：官方 XCode 手册 36 篇中与**写 `/api` 接口直接相关**的运行时机制（三级缓存失效语义、脏数据、事务、实体队列、批量、查询分页、分组统计、反向工程、分表分库、读写分离、DAL/无实体、驱动缺陷）已提炼进 **`references/xcode-datalayer.md`**，**不需要**等外部 `xcode-data-modeling` 技能才排障。它**不承担**建模语法（`Model.xml` 的 Table/Column/Index/Map/ShowIn）——那部分仍归 `xcode-data-modeling`。
 
 ## 铁律：依赖先装后用、用前同步（不可违反）
 
@@ -302,6 +307,8 @@ app.UseManagerProvider();
 - 插件/模块热加载：初始化插件自有数据表。
 
 判定口诀：**魔方项目预热交给 UseCube；InitConnection 只用于运行时动态加库**。
+
+> 数据层行为不符预期（更新不落库 / 查询慢 / 批量拿不到 ID / 分表查不到 / 缓存不刷新 / 事务没生效）→ 读 **`references/xcode-datalayer.md`**：连接串与 `XCode.config`、三级缓存失效边界、脏数据与三种赋值方式、增量累加、事务、实体队列、批量、查询五参数与 `PageParameter`、分组统计、分表分库、读写分离、DAL 直连。
 
 `appsettings.json` 必需连接字符串（`Membership` 存储用户/角色/菜单/权限）。**纯 WebApi 不配 `Cube:Theme`**——`Theme`（Tabler/Metronic/AdminLTE）是 MVC 服务器渲染前端的开关，WebApi 后端用不到；配了也不会生效，反而误导成"MVC 项目"：
 
@@ -1478,6 +1485,8 @@ GET /api/School/Student/ExportFile?format=xml
 15. ★ **`POST /Auth/Refresh` 契约**：请求体**必须带 `userName`**（缺则 `FindByName(null)` → NRE 500）；响应 `data` 键为 `token/refreshToken/expireIn`（**`new { Token }` 经 camelCase 序列化成全小写 `token`**，不是 `accessToken`；登录响应反而是 snake_case `access_token`）——前端刷新逻辑必须三向兜底，否则「刷新 200 但被判失败 → 整页弹回登录页」。
 
 > 更多索引：路由前缀/区域缺失（新 Area 须标 `[XxxArea]`）、Swagger 双重 `IsDevelopment()`、实体列名撞 SQL 保留字（Order/Group/User…）、启动并发写锁致 Menu.Permission 回填失败、`FindAll` order 用真实数据库列名、字段默认值勿用 SQLite 非法 `DefaultValue`、swagger/`GetFields` 匿名访问边界 → **`references/troubleshooting.md`**。
+>
+> **数据层症状**（改了不落库、查询慢、批量插入拿不到 ID、分表查不到、缓存不刷新、`tinyint(1)` 读出 1）→ **`references/xcode-datalayer.md`**（§十九 落库行为速查 + §二十 红线清单）。
 
 ## 十三、端到端示例：IoTHub 设备 / 协议 API
 
@@ -1572,6 +1581,11 @@ Vite 代理 target `127.0.0.1` 勿 localhost / npm registry 换镜像 / manualCh
 - [ ] 未在 Program.cs 手写数据层预热（`UseCube` 已内部 `InitAll`/`InitAllAsync`，见 §1.2）；运行时动态新增连接（多租户租户库/插件）才用 `EntityFactory.InitConnection(连接名)`，且放在 `UseCube` 之后
 - [ ] **自建业务库的实体程序集已被触碰**（`_ = typeof(实体).Assembly;`），否则该库不建表（§14.8）
 - [ ] SQLite 连接串写 `Data Source=`（带空格）+ `Journal Mode=Wal;Busy Timeout=30000`（§14.8）
+- [ ] **改了不落库的排查顺序**：赋值用属性（`e.Name=v`）而非索引器（`e["Name"]=v`，索引器**永不设脏** → `Update()` 跳过该列）；`Update()` 只写脏字段，整行覆盖须显式 `e.Update()` 前逐字段赋值或走 `ConfigController` 的 `Copy(ignoreNull:false)`（`references/xcode-datalayer.md` §四、§十九）
+- [ ] **查询条件不写 `Field != null` / `IsNull()`**：XCode 表达式里空值判定恒假（不抛异常、结果恒空），空值判断放内存 `IsNullOrEmpty()`（`references/xcode-datalayer.md` §九）
+- [ ] **批量插入后不依赖自增 ID**（`list.Insert(true)`/`BatchInsert` 拿不到新 ID，需 ID 时逐条 `Insert()` 或先取雪花/序列）；`update` 后需拿旧值的字段别放进 `AdditionalFields`（增量累加只写 `x=x+delta`）
+- [ ] **分表实体**：`Meta.ShardPolicy` 已设且查询带时间区间（否则抛异常）、主键用雪花而非自增、跨表 Join/Union 一律改多次单表查；分表后 `Meta.Session.Count==0` 使 `Meta.Count<1000` 缓存分支失效（`references/xcode-datalayer.md` §十五）
+- [ ] **实体缓存不感知 DAL 直写与其它节点写入**：`Meta.Cache`/`Meta.SingleCache`（10s）只被实体操作失效；用 `DAL.Execute` 改数据后须 `Meta.Cache.Clear()`/`entity.Update()` 触发失效，否则接口返回旧值（`references/xcode-datalayer.md` §三）
 - [ ] 纯自定义匿名控制器（回调/门户/开放 API）的 `[AllowAnonymous]` 标在**每个 Action 方法**上（类上标注对第 0 层鉴权无效）
 - [ ] 前后端同域部署：已有 **SPA 导航分流中间件**（注册在 `UseCube` 之前，判 `Sec-Fetch-Mode: navigate` / `Accept: text/html`），且 `MapFallback` **未**维护前缀白名单；业务区域名避开框架前缀 `Auth`/`Cube`/`Sso`/`Mfa`（§2.1，细节 `references/spa-hosting.md`）
 - [ ] 实体控制器标注了区域特性（如 `[SchoolArea]`）、`[DisplayName]`、`[Menu]`
