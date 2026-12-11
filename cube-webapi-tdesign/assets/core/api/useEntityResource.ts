@@ -144,12 +144,20 @@ export function normalizeSchema(raw: any): PageSchema | null {
   const arr = (x: any): DataField[] => (Array.isArray(x) ? x : []);
 
   // 契约 A：存在任一视图数组即采用
-  if (raw.list || raw.addForm || raw.editForm || raw.detail || raw.search) {
+  // **键名差异必须兜住**：本项目所用的 Cube 6.17 `Meta` 动作下发的是
+  // `list / form / add / detail / search`，而更新版与技能文档写 `addForm / editForm`。
+  // 其中 `form` 是新增与编辑**共用**的表单字段集，`add` 才是新增专用（多出 Password 这类只写字段）。
+  // 只读 `addForm` 会让表单整片空白——列有了、点「新增」却没字段，是更难发现的问题。
+  if (raw.list || raw.addForm || raw.editForm || raw.form || raw.detail || raw.search) {
+    const firstArr = (...keys: string[]): DataField[] => {
+      for (const k of keys) if (Array.isArray(raw[k])) return raw[k] as DataField[];
+      return [];
+    };
     return {
       setting: raw.setting ?? {},
       list: arr(raw.list),
-      addForm: arr(raw.addForm),
-      editForm: arr(raw.editForm),
+      addForm: firstArr('addForm', 'add', 'form'),
+      editForm: firstArr('editForm', 'form'),
       detail: arr(raw.detail),
       search: arr(raw.search),
     };
@@ -253,17 +261,29 @@ export function useEntityResource(area: string, controller: string) {
    */
   async function loadSchema(): Promise<void> {
     error.value = null;
-    try {
-      const r = await getApi<PageSchema>(`${base}/GetPage`);
-      schema.value = normalizeSchema(r.data);
-      if (!schema.value) {
-        error.value = 'GetPage 未返回可识别的 schema（请检查后端返回结构，可在控制台 Network 查看原始响应）';
-        return;
+    // **动作名按后端版本回退**（实测差异，不是兼容性洁癖）：
+    //   · Cube 6.17 的元数据动作叫 `Meta`（`ReadOnlyEntityController.Meta()` 返回
+    //     `{entity, setting, list, form, add, detail, search}`）；
+    //   · 更新版与技能文档写作 `GetPage`。
+    // 只探测 `GetPage` 时请求会落进 `Detail` 的 `{id}` 路由并返回业务码 500，
+    // 表现为「列表页只有操作列、表格一行都没有」——根因在后端动作名，不在列渲染。
+    let lastErr: any = null;
+    for (const act of ['/Meta', '/GetPage']) {
+      try {
+        const r = await getApi<any>(`${base}${act}`);
+        const sc = normalizeSchema(r.data);
+        // 空 schema（各视图均无字段）不采用，继续试下一个动作
+        if (sc && (sc.list.length || sc.addForm.length || sc.detail.length || sc.search.length)) {
+          schema.value = sc;
+          return;
+        }
+        lastErr = new Error(`${act} 未返回可识别的字段集合`);
+      } catch (e: any) {
+        lastErr = e;
       }
-    } catch (e: any) {
-      schema.value = null;
-      error.value = 'GetPage 请求失败：' + (e?.message ?? String(e));
     }
+    schema.value = null;
+    error.value = '元数据加载失败：' + (lastErr?.message ?? String(lastErr));
   }
 
   /**
@@ -355,10 +375,22 @@ export function useEntityResource(area: string, controller: string) {
    * 若写成 `PUT /{base}/{id}`（id 在 URL path），后端无此路由 → 405 Method Not Allowed。
    * 主键兜底：若 row 未含主键（id/Id），用参数 id 补上。
    */
+  /**
+   * 更新：**PUT /{area}/{controller}/{id}**（主键在 URL 路径，同时留在 body）。
+   *
+   * ★ 2026-12-12 实测（NewLife.Cube 6.17 WebApi，本工程）：
+   *     PUT /Scheduling/Holiday           → **404**（空响应体 → 前端表现为「点保存没反应」）
+   *     PUT /Scheduling/Holiday/5         → 200 {code:0,message:"保存成功！"}
+   *     POST /Scheduling/Holiday/Update   → 404
+   *   旧实现写 `PUT /{base}` 且只把主键放 body，是本版**编辑保存静默失效**的直接原因；
+   *   404 的空 body 被 axios 抛成异常、在 onConfirm 里又未捕获，于是既没保存也没提示。
+   *
+   * 删除动作相反：`DELETE /{base}?id=`（见 remove）。两条路由不对称，勿互相套用。
+   */
   async function update(id: string | number, row: Record<string, unknown>) {
     const body = { ...row };
     if (body.id == null && body.Id == null) body.id = id;
-    return putApi(`${base}`, body);
+    return putApi(`${base}/${encodeURIComponent(String(id))}`, body);
   }
 
   /**
@@ -384,11 +416,14 @@ export function useEntityResource(area: string, controller: string) {
    */
   async function getById(id: string | number): Promise<Record<string, any>> {
     const q = encodeURIComponent(String(id));
+    // 顺序按实测可用性排：本版 Cube（6.17）的单条接口是 **`GET /{base}/{id}`**。
+    // `/{base}/Detail?id=` 在这版会把路由段 `Detail` 当主键解析，返回业务码 500
+    // 「要查看的数据[Detail]不存在」——HTTP 仍是 200，最容易被误判成「详情接口坏了」。
     const candidates: { url: string; asList: boolean }[] = [
-      { url: `${base}/Detail?id=${q}`, asList: false },
-      { url: `${base}/Get?id=${q}`, asList: false },
-      { url: `${base}?id=${q}`, asList: true },
       { url: `${base}/${q}`, asList: false },
+      { url: `${base}/Detail?id=${q}`, asList: false },
+      { url: `${base}?id=${q}`, asList: true },
+      { url: `${base}/Get?id=${q}`, asList: false },
     ];
     let lastErr: any = null;
     for (const c of candidates) {
@@ -404,12 +439,12 @@ export function useEntityResource(area: string, controller: string) {
         const e = extractEntity(r);
         if (e && Object.keys(e).length) return normalizeRows([e])[0];
       } catch (e: any) {
-        if (e?.response?.status === 404) {
-          lastErr = e;
-          continue;
-        }
         lastErr = e;
-        break;
+        // 业务码失败（HTTP 200 + code≠0）也要换下一个候选再试：不同 Cube 版本对同一语义
+        // 用了不同路由，首个候选失败不代表端点不存在。只有鉴权问题才直接终止。
+        const st = e?.response?.status;
+        if (st === 401 || st === 403) break;
+        continue;
       }
     }
     error.value = '加载详情失败：' + (lastErr?.message ?? String(lastErr));

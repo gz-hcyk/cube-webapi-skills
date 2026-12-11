@@ -245,11 +245,16 @@ export function buildTree(rows: any[], idKey = 'id', parentKey = 'parentID') {
 
 - `primaryKey || isIdentity`：新增表单（`addForm`）中隐藏该字段；编辑表单禁用。
 - `readOnly`：表单 `disabled`。
+- **审计字段（`CreateUser`/`CreateUserID`/`CreateIP`/`CreateTime` + `Update*` 同名四件）**：
+  **表单直接不渲染**（不是 disabled），列表/详情/搜索栏可展示。判定一律用 `fieldRender.isAuditField(f)`，
+  不要另写白名单。三条落地：`buildFormItems` 表单上下文过滤 → `buildFormRules` 不生成规则 →
+  `FormDialog.onConfirm` 从 `payload` 剔除该键。详见 SKILL.md「铁律：审计字段只在列表/详情展示，
+  不进表单、不可提交」。
 - **必填判定（三级，2026-09-23 收敛）**：`required`=界面是否必填（UI 语义），`nullable`=是否允许为空（NOT NULL 约束），**二者不可互相推导**。统一走 `resolveFieldBehavior(f)`（返回 `{required, readOnly, nullable, primaryKey}`）：
   1. `required === true` → **必填**（后端 UI 层明确要求）；
   2. 否则 `nullable === false`（**明确 NOT NULL**）→ **必填**；
   3. `nullable === true` 或 **未下发（null / undefined）** → **不必填（缺省宽松）**。
-  即 **只有后端明确说「必填」或「不允许为空」才必填；没明说的一律按可空处理**。另排除主键/自增/`readOnly`/审计字段（`CreateTime`/`UpdateTime`/`CreateUserID`/`UpdateUserID`/`CreateIP`/`UpdateIP`）——它们由系统赋值。
+  即 **只有后端明确说「必填」或「不允许为空」才必填；没明说的一律按可空处理**。另排除主键/自增/`readOnly`/审计字段——审计字段判据**收敛为 `isAuditField(f)`**（不再逐个列举 `CreateTime`/`UpdateTime`/…，它同时覆盖 `CreateUserName` 这类映射变体与 `CreateUserIds` 复数变体）。
   ⚠️ 实测本框架对所有字段下发 `required:false`（0 个 true），故 `required` 仅在为 `true` 时生效，不能把 `false` 当「明确不必填」（否则连 `Name` 都不校验）；反例：直接 `!nullable`（把「未下发」也当不可空）当必填，会把 `ID`/`CreateTime`/`CreateUserID` 也标红星，须靠系统字段排除表豁免。
   ⚠️ **`nullable` 是唯一非 `=== true` 的布尔位**：它要区分「未下发」第三态，故写作 `!== false`（未下发视同可空）。别照搬给 `primaryKey`/`readOnly`/`visible`。
   详见 SKILL.md §4.8 ⑦与 `metadata-contract.md` §4。

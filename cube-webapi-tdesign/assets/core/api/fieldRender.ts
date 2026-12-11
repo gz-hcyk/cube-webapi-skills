@@ -82,6 +82,64 @@ export interface FieldBehavior {
 }
 
 /**
+ * ★【审计字段铁律 A1】后端自动维护的审计列 —— **列表/详情可展示，新增/编辑表单不显示、不可修改、提交不下发**。
+ *
+ * 覆盖字段（大小写不敏感，`ID`/`Id`/`Ids` 后缀与 `Name` 变体由归一化处理，无需逐一列举）：
+ *   `CreateUser` / `CreateUserID` / `CreateIP` / `CreateTime`
+ *   `UpdateUser` / `UpdateUserID` / `UpdateIP` / `UpdateTime`
+ *
+ * 判定方式：字段名转小写 → 剥尾部复数 `s`（`createuserids`→`createuserid`）→
+ * 再剥尾部 `id` / `name` 后缀得**基名**（`createuser` / `updateuser` …）比对白名单；
+ * `createtime` / `createip` 这类本身即基名的直接命中。
+ *
+ * 为什么不能只按固定几个全名比对（踩过）：
+ *   - `Meta` 除真实列 `CreateUserID` 外，还会下发**映射变体** `CreateUserName` / `UpdateUserName`
+ *     （`mapField` 指向 `CreateUserID`），以及自研控制器可能给的复数 `CreateUserIds`；
+ *   - 换一套后端命名（`Creator`/`Modifier`）就要改一次名单 → 故按**基名**而非全名判定。
+ *
+ * 为什么必须挡在**前端渲染层**而不是后端：`Meta` 如实下发这些列是正确行为（列表/详情要用），
+ * 若靠给实体加 `[ReadOnly]` 来隐藏，会连带毁掉接口的其它消费者 → 约束只能落在这里。
+ */
+const AUDIT_BASE_NAMES = new Set([
+  'createuser', 'createtime', 'createip',
+  'updateuser', 'updatetime', 'updateip',
+]);
+
+/** 从字段名归一化出「审计基名」；非审计字段返回空串 */
+function auditBaseName(raw: unknown): string {
+  let n = String(raw ?? '').trim().toLowerCase();
+  if (!n) return '';
+  // 复数后缀（多值映射字段）：createuserids → createuserid
+  if (n.endsWith('s')) n = n.slice(0, -1);
+  // 属性后缀：createuserid → createuser；createtime / createip 无后缀，不在此列
+  for (const suf of ['name', 'id']) {
+    if (n.endsWith(suf)) {
+      const base = n.slice(0, -suf.length);
+      if (AUDIT_BASE_NAMES.has(base)) return base;
+    }
+  }
+  // 自身即基名（createtime / createip）
+  return AUDIT_BASE_NAMES.has(n) ? n : '';
+}
+
+/**
+ * 是否为审计字段（后端自动维护的创建/更新人、时间、IP）。
+ *
+ * 支持传 `DataField` 或裸字段名字符串；传对象时**连带检查 `mapField`**，
+ * 以覆盖 `CreateUserName`（映射自 `CreateUserID`）这类虚拟字段。
+ * 供 `buildFormItems`（表单过滤）/ `buildFormRules`（不生成校验）/ `useLookups`（不拉外键字典）
+ * 共用，**禁止各处再写私有副本**——历史上 `useLookups` 就有一份更窄的实现，
+ * 导致「表单可改审计列」与「白拉外键字典」两个问题各自为政。
+ */
+export function isAuditField(f: DataField | string | null | undefined): boolean {
+  if (f == null) return false;
+  if (typeof f === 'string') return !!auditBaseName(f);
+  if (auditBaseName((f as DataField).name)) return true;
+  const mapped = (f as DataField).mapField;
+  return mapped ? !!auditBaseName(mapped) : false;
+}
+
+/**
  * 推导字段的展示行为。
  *
  * **必填判定（三级，关键且易错）**：
@@ -102,19 +160,14 @@ export function resolveFieldBehavior(f: DataField): FieldBehavior {
   const required = f.required === true ? true : inferRequired(f);
   return {
     required,
-    readOnly: f.readOnly === true,
+    // 只读：后端显式声明 ∪ 审计字段（后端自动维护，界面一律不可编辑）
+    readOnly: f.readOnly === true || isAuditField(f),
     // 是否允许为空：仅「明确 false（NOT NULL）」视为不可空；true / 未下发(null·undefined) 均视为可空。
     // 与 inferRequired 同源（均为「未下发=宽松」）；本框架恒下发，故对它行为不变。
     nullable: f.nullable !== false,
     primaryKey: f.primaryKey === true,
   };
 }
-
-/** 由系统自动赋值、不应要求用户填写的字段（按字段名小写匹配） */
-const SYSTEM_MANAGED_FIELDS = new Set([
-  'createtime', 'updatetime', 'createuserid', 'updateuserid',
-  'createuser', 'updateuser', 'createip', 'updateip',
-]);
 
 /**
  * `required !== true` 时用 `nullable` 推断是否必填（**缺省宽松**）。
@@ -131,7 +184,7 @@ function inferRequired(f: DataField): boolean {
   if (f.nullable !== false) return false; // 可空 / 未下发 → 不必填（缺省宽松）
   if (f.primaryKey || f.isIdentity) return false; // 主键/自增由系统生成
   if (f.readOnly === true) return false; // 只读字段无需用户填写
-  if (SYSTEM_MANAGED_FIELDS.has(f.name.toLowerCase())) return false; // 审计字段自动赋值
+  if (isAuditField(f)) return false; // 审计字段由后端自动赋值（判据与表单过滤同源）
   return true; // 仅「明确 NOT NULL」且非系统维护字段 → 必填
 }
 
@@ -724,6 +777,13 @@ function idName(n: any): string {
  * @param getLovOptions  可选；返回 LovController 枚举值集的 getter（响应式，如 `() => lovOptions.value`），
  *                    供 labelOf 在第 3 优先级回显枚举值集名称（lovCode=Enum.*）。
  */
+/** 主键是否为业务编号（字符串型）。数字型主键一律视为代理键，默认不进列表。 */
+export function isBusinessKey(f: DataField): boolean {
+  if (!f.primaryKey) return false;
+  const t = ((f.typeName ?? f.type ?? '') as string).trim().toLowerCase();
+  return t === 'string';
+}
+
 export function buildColumns(
   fields: DataField[],
   getLookups?: () => LookupMap | undefined,
@@ -731,7 +791,11 @@ export function buildColumns(
   getLovOptions?: () => Record<string, { value: string | number; label: string }[]> | undefined,
 ): any[] {
   return fields
-    .filter((f) => !f.primaryKey || showKey)
+    // 主键列默认隐藏（对齐 Cube `setting.enableKey` 语义：自增 Id / 雪花 Id 是代理键，占一列没信息量），
+    // 但**字符串型主键是业务编号**——如人员表的 `EmpId`（教职工号），它是这张表最有识别度的字段，
+    // 隐藏它会让「列表没有工号」这种问题以「列没渲染」的形态出现，很难联想到是主键过滤。
+    // 数字型主键仍按默认隐藏；个别长摘要主键（如指纹表的 DedupHash）可用列设置手动关掉。
+    .filter((f) => !f.primaryKey || showKey || isBusinessKey(f))
     .map((f) => {
       const key = camel(f.name);
       // 链接操作列：typeName 为空/null 且 url 非空（如 Link/Token/Log/OAuthLog:
@@ -868,7 +932,15 @@ export function buildFormItems(
   isSearch?: boolean,
 ): any[] {
   return fields
-    .filter((f) => !f.primaryKey && !f.isIdentity)
+    .filter((f) => {
+      if (f.primaryKey || f.isIdentity) return false;
+      // ★ 审计字段（CreateUserID / CreateTime / UpdateIP …）：新增/编辑表单**不显示**。
+      //   列表与详情不受影响（走 buildColumns / DetailDrawer 的字段，不经过此处）。
+      //   搜索栏（isSearch）**保留**：按创建时间区间、按创建人筛数据是常见需求，
+      //   且 search 组下发的是独立字段集，不存在「能改审计列」的风险。
+      if (!isSearch && isAuditField(f)) return false;
+      return true;
+    })
     .map((f) => {
       let ctrl = selectFormControl(f);
       // 搜索栏：日期字段渲染为范围选择器（后端 Search 只读 dtStart/dtEnd 过滤 MasterTime），
@@ -965,6 +1037,8 @@ export function buildFormRules(fields: DataField[], opts: BuildFormRulesOptions 
   const r: Record<string, any[]> = {};
   for (const f of fields) {
     if (f.primaryKey || f.isIdentity) continue; // 系统维护字段不做界面校验
+    // 审计字段：前者（表单场景）本就不渲染，后者（搜索栏）保留但搜索项均无必填/格式要求
+    if (withRequired && isAuditField(f)) continue;
     const name = formItemName(f);
     const list: any[] = [];
     // 必填（仅表单页；搜索栏搜索项均可选，不强制必填）
@@ -1020,6 +1094,30 @@ export function deserializeMultiValue(value: unknown): unknown {
       .filter(Boolean);
   }
   return [value];
+}
+
+/**
+ * 日期空值判定：XCode 的 `DateTime` 列没有真正的 NULL，空值以**基准日期**落库。
+ *
+ * 实测（2026-12-12，本工程 `/api/Admin/User/1`）：`registerTime` 返回
+ * `"0001-01-01 00:00:00"` —— DateTime.MinValue。历史库/导出的空日期还可能是
+ * `1899-12-30`（OLE 基准）、`1900-01-01`（SQL Server 风格）。这些值传给
+ * `t-date-picker` 会被渲染成 `1901-01-01`，看着像真实数据，用户一保存就写回库。
+ *
+ * 判据：年份 ≤ 1901 一律视为空（考勤系统的业务日期都在 2000 年之后，
+ * 不存在真实 1901 年数据，取这个宽边界足以覆盖上述三种基准且不会误伤）。
+ */
+export function isEmptyDateValue(value: unknown): boolean {
+  if (value == null) return true;
+  if (typeof value === 'string') {
+    const s = value.trim();
+    if (!s) return true;
+    const m = /^(\d{4})[-/]/.exec(s);
+    if (!m) return false; // 非「年-月」开头（如时间戳/中文日期）交由控件自行处理
+    const y = Number(m[1]);
+    return !Number.isFinite(y) || y <= 1901;
+  }
+  return false;
 }
 
 /**

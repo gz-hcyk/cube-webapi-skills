@@ -17,12 +17,12 @@
  *   只有「连本地切换都没写成功」才算异常。
  *   若后端自建了切换端点，第 1 级会自动生效，无需改本组件。
  *
- * 租户列表来源：`GET /api/Admin/Tenant/GetPage`（实测存在，但需管理员权限）。
+ * 租户列表来源：`GET /api/Admin/Tenant`（列表端点，需管理员权限）。
  * 普通用户通常无权限 → 只显示当前租户，选择器自动禁用（不隐藏，避免用户以为功能坏了）。
  *
  * 版式：页内使用时与表单字段对齐（宽度自适应）；顶栏使用时固定宽度 180px（同原 BasicLayout）。
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { getApi, postRaw } from '../../api/http';
 import { getTenant, getTenantCode, normToken, setTenant as writeTenantId, setTenantCode, setTokens } from '../../api/token';
@@ -41,6 +41,11 @@ interface TenantOption {
 }
 const options = ref<TenantOption[]>([]);
 const current = ref(getTenantCode() || getTenant() || '');
+// 初始只放「当前租户」一项：不在挂载时就请求租户列表。
+// 单租户部署下租户列表请求必然失败（本版 Cube 无 `GetPage` 动作，实测返回 500），
+// 且后端会把该异常写进审计日志——每进一次页面就污染一条，故改为展开下拉时才取。
+if (options.value.length === 0 && current.value)
+  options.value = [{ value: current.value, label: current.value }];
 const loading = ref(false);
 const listLoaded = ref(false);
 
@@ -60,7 +65,9 @@ function normOptions(rows: any[]): TenantOption[] {
 async function loadTenants() {
   loading.value = true;
   try {
-    const env = await getApi<any>('/Admin/Tenant/GetPage', { pageIndex: 1, pageSize: 200 });
+    // 用**列表端点**取租户，不要用 `GetPage`：本版 Cube 没有 GetPage 动作，
+    // 该路径会落进 `Detail` 的 `{id}` 路由，返回业务码 500 并把异常写进审计日志。
+    const env = await getApi<any>('/Admin/Tenant', { pageIndex: 1, pageSize: 200 });
     const rows = Array.isArray(env.data) ? env.data : [];
     options.value = normOptions(rows);
     listLoaded.value = true;
@@ -114,7 +121,10 @@ async function onSwitch(v: unknown) {
   }
 }
 
-onMounted(loadTenants);
+// 懒加载：用户真正想切换时才探测租户列表（见上方 options 初始化处的说明）
+function onPopupVisible(visible: boolean) {
+  if (visible && !listLoaded.value) loadTenants();
+}
 </script>
 
 <template>
@@ -127,6 +137,7 @@ onMounted(loadTenants);
     :title="switchable ? '切换租户' : '当前账号无租户列表权限'"
     :auto-width="!props.compact"
     @change="onSwitch"
+    @popup-visible-change="onPopupVisible"
   />
 </template>
 

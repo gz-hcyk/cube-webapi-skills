@@ -740,6 +740,23 @@ const searchItems = computed(() => buildFormItems(searchFields.value, effectiveL
 const searchRules = computed(() => buildFormRules(searchFields.value, { required: false }));
 
 /**
+ * 搜索项的初值类型对齐（否则控制台噪音 + 控件行为异常）：
+ * `t-date-range-picker` 的 value **必须是数组**，绑定 `undefined` 会打
+ * `typeof value: undefined must be Array!`（TDesign 源码里 console.error，不抛异常、
+ * 页面照常显示，所以极易被忽略）。多选下拉同理需要数组初值。
+ * 搜索项由元数据异步构建，这里在 searchItems 变化时补齐。
+ */
+watch(
+  searchItems,
+  (its) => {
+    for (const it of its) {
+      if ((it.range || it.multiple) && !Array.isArray(searchModel[it.name])) searchModel[it.name] = [];
+    }
+  },
+  { immediate: true },
+);
+
+/**
  * Search 参数契约（curl 实测）：
  *  - 数值/枚举/布尔/日期字段：字段参数直接过滤（parentID / enable / type，大小写不敏感）；
  *  - 字符串字段精确参数不生效（code=011、name=行政部 返回全量）→ 并入 Q 关键词模糊搜索；
@@ -809,6 +826,8 @@ async function onSearchEnter() {
 /** 重置：清空全部条件（含关键词）后按无过滤条件重新加载 */
 function onSearchReset() {
   for (const k of Object.keys(searchModel)) delete searchModel[k];
+  // 重置后 range/multiple 字段要回到「空数组」而不是 undefined（见 searchItems 的 watch 说明）
+  for (const it of searchItems.value) if (it.range || it.multiple) searchModel[it.name] = [];
   searchKeyword.value = '';
   onSearch({});
 }

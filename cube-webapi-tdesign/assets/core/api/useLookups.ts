@@ -40,7 +40,7 @@
 import { ref } from 'vue';
 import { getApi, getRaw } from './http';
 import type { DataField } from './useEntityResource';
-import { isEnumType, isMappedField } from './fieldRender';
+import { isAuditField, isEnumType, isMappedField } from './fieldRender';
 
 /** 单个关联源的覆盖配置 */
 export interface LookupSource {
@@ -200,15 +200,17 @@ export function useLookups(area: string, overrides?: LookupOverrides, entityCont
   const loading = ref(false);
 
   /**
-   * 审计字段判定：CreateUserID/UpdateUserID（及复数变体）。它们**不是业务外键**——
-   * 列表列显示后端已映射的名称字符串、表单只读（后端自动维护），无需 id→name 字典。
-   * 若不排除，会按 xxxID 约定拉出 `/api/{area}/CreateUser`、`/api/{area}/UpdateUser`
-   * 这类**不存在的控制器**请求（实测列表页多出 `?pageSize=1000` 无效请求）。
+   * 审计字段判定：**统一取自 fieldRender 的 `isAuditField`**（单一真相源）。
+   *
+   * 它们不是业务外键——列表列显示后端已映射的名称字符串、新增/编辑表单根本不渲染，
+   * 无需 id→name 字典。若不排除，会按 xxxID 约定拉出 `/api/{area}/CreateUser`、
+   * `/api/{area}/UpdateUser` 这类**不存在的控制器**请求（实测列表页多出
+   * `?pageSize=1000` 无效请求）。
+   *
+   * ⚠️ 历史教训：此处曾有一份只认 `createuserid/updateuserid/(create|update)userids`
+   * 的私有实现，比表单侧口径窄 → 「告警表单能改审计列」与「白拉字典」两个缺陷各自漏判。
+   * 现统一复用 fieldRender 的判定，**不要在此处再加名单**。
    */
-  const isAuditField = (n: string) =>
-    ['createuserid', 'updateuserid', 'createuserids', 'updateuserids'].includes(
-      String(n ?? '').toLowerCase(),
-    );
 
   /**
    * 根据实体字段集合中的映射/外键字段，拉取关联实体 Index，
@@ -231,7 +233,7 @@ export function useLookups(area: string, overrides?: LookupOverrides, entityCont
     loading.value = true;
     const fkFields = fields.filter((f) => {
       // 审计字段（自身或 mapField 指向审计字段）一律不拉字典
-      if (isAuditField(f.name) || (f.mapField && isAuditField(f.mapField))) return false;
+      if (isAuditField(f)) return false;
       if (f.primaryKey || f.isIdentity || f.map || f.dataSource) return false;
       // 显式 lovCode 即为外键关联源
       if (f.lovCode && String(f.lovCode).trim()) return true;

@@ -158,6 +158,41 @@ description: "为 NewLife.Cube 魔方 WebApi 后端生成 TDesign Vue Next 前�
 - 违反判定：**未走 `td-starter` 脚手架或 CLI 骨架文件缺失（`check-starter-align.mjs` 报 FAIL）** / 保留了致命的 `scripts.prepare` / 缺 `@` 别名 / 主色非政务蓝或三处不同源 / `theme-dark.css` 未引入 或 `setting.load()` 未调用 或 `SettingPanel` 未挂载 —— 任一条即不合格。
 - 参考实现：`references/scaffold/`（已按 C1~C3 落实；`vue-tsc --noEmit` 与 `vite build` 均 0 错误 —— 该结论在**完整依赖环境**下取得，技能目录内**不随包携带依赖**（`node_modules`/`dist` 已清空为声明式），复现须先 `npm install`，口径见 `assets/README.md` §「验证结论的适用范围」；CDP 实测：默认 `--td-brand-color=#0f4c9e`，点齿轮 → 选「暗色」→ `<html>` 得 `t-theme-dark`、`--td-bg-color-page` 由 `#f3f3f3` → `#181818`、偏好落 `localStorage['cube-personalization']`）。
 
+## 铁律：审计字段只在列表/详情展示，不进表单、不可提交（不可违反）
+
+后端 `OnInsert`/`OnUpdate` 钩子会自动维护的审计列，前端**只允许展示，不允许录入**：
+
+| 字段 | 允许出现的位置 | 禁止 |
+|---|---|---|
+| `CreateUser` / `CreateUserID` / `CreateUserName` | 列表列、详情项、**搜索栏（按创建人筛）** | 新增/编辑表单、提交体 |
+| `CreateTime` | 列表列、详情项、**搜索栏（按创建时间区间筛）** | 新增/编辑表单、提交体 |
+| `CreateIP` | 详情项 | 新增/编辑表单、提交体 |
+| `UpdateUser` / `UpdateUserID` / `UpdateUserName` | 列表列、详情项 | 新增/编辑表单、提交体 |
+| `UpdateTime` | 列表列、详情项、**搜索栏** | 新增/编辑表单、提交体 |
+| `UpdateIP` | 详情项 | 新增/编辑表单、提交体 |
+
+**三条落地要求（缺一即为不合格）**：
+
+1. **判定单源** — 一律用 `fieldRender.ts` 导出的 `isAuditField(f)`，**禁止**在业务页面/其它 composable 里再写一份字段名白名单。该函数按「基名」判定（剥 `ID`/`Id`/`Ids`/`Name` 后缀、大小写不敏感），因此 `CreateUserID`、`CreateUserName`、`CreateUserIds`、`CreateIP` 全部命中。
+2. **渲染层过滤** — `buildFormItems` 在**表单上下文**（`isSearch` 未传/为 false）过滤掉审计字段；`buildFormRules` 不为它们生成必填/格式规则；`resolveFieldBehavior().readOnly` 对审计字段兜底为 `true`（防止有人绕过 items 直接渲染）。**搜索栏 `isSearch=true` 不过滤**——「按创建时间/创建人筛数据」是正当需求，且搜索项本来就不写库。
+3. **提交层剔除** — `FormDialog.onConfirm` 组装 `payload` 后遍历键名，`isAuditField(k)` 为真即 `delete`。这是纵深防御：即使 `formData` 因旧 schema、页面二次赋值或手工塞值残留了审计键，也**不会**下发。
+
+**为什么不能靠后端加 `[ReadOnly]` 绕过去**：`Meta` 如实下发这些列是**正确行为**（列表/详情/搜索都要用）；给实体加只读属性会连带毁掉接口的其它消费者（导入、第三方集成、后台脚本）。约束只能落在前端渲染层。
+
+**为什么「剔除=安全」**：`PUT /{实体}/{id}` 的语义是**省略字段 = 保留原值**（实测：body 不含 `CalendarDate` → 原值不变；传 `""`/`null` 才覆盖）。所以剔除审计键**不会**把库里的创建人/创建时间清空，后端 `OnUpdate` 照常刷新 `UpdateUser/UpdateTime/UpdateIP`。这与「日期留空即不写」是同一条依据。
+
+**已验证（2026-12-12，`Scheduling/Holiday` + `People/Employee` 实测）**：
+
+| 核对点 | 结果 |
+|---|---|
+| `Meta.form` 是否下发审计列 | 下发（Holiday 13 项含 6 项审计）→ 证明过滤在前端，不是后端删字段 |
+| 新增弹窗表单项 | Holiday 6 项 / Employee 21 项，**审计字段 0 项** |
+| 编辑弹窗表单项 | 同上，**0 项**；且回填不发散 |
+| `POST` 提交体 | `["calendarDate","name","dayType","year","isPaidHoliday"]`，**审计键 0 个** |
+| `PUT` 提交体 | 7 个业务键，**审计键 0 个** |
+| 后端审计列 | `createUserID/createTime/createIP` 由后端写入；PUT 后 `createTime` 保持原值、`updateTime` 刷新 → 剔除无副作用 |
+| 列表列 | 仍保留「更新时间」列（可展示） |
+
 ## 铁律：父子表（主从表）前端只展现父表（不可违反）
 
 凡存在一对多父子关系的两个实体（父表 `Parent` + 子表 `ParentLine`/`ParentItem`，由 `ParentID` 外键关联），前端**只渲染父表**的列表/表单/详情，**不在菜单暴露子表控制器**：

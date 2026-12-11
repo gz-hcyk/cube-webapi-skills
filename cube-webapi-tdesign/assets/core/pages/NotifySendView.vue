@@ -2,12 +2,13 @@
 /**
  * NotifySendView —— 发布通知页骨架（H-06）。
  *
- * 定位：**骨架 + 显式降级**。MVC 版魔方有「发布通知」，但 WebApi 部署上对应的
- * 发送端点未证实 —— `api/notify.ts` 的 `NOTIFY_SEND_URL = null` 时不启用发送，
+ * 定位：**骨架 + 显式降级**。实测（2026-12-12）本工程**没有** Notify 控制器
+ * （`GET /api/Admin/Notify` → 404），告警由后端作业扫描数据源/作业/异常存量/接口后
+ * 写入 `Sys_AlertLog`，前端只读。`api/notify.ts` 的 `NOTIFY_SEND_URL = null` 时不启用发送，
  * 页面只做两件事：
  *   1) 表单可编辑（category/title/content/url），让使用者看到目标能力形态；
- *   2) 发送按钮禁用 + 降级卡写清「端点未证实 + 怎么证实 + 证实后改哪里」。
- * 一旦填入端点常量，本页**零改动**直接可用（sendNotification 自动启用）。
+ *   2) 发送按钮禁用 + 降级卡写清「端点不存在 + 怎么证实 + 证实后改哪里」。
+ * 一旦后端补了发送动作并填入端点常量，本页**零改动**直接可用。
  *
  * 铁律：不编造端点。宁可按钮灰着，也不做一个点了必报错的假功能。
  */
@@ -64,8 +65,8 @@ function goCenter() {
       v-if="!endpointReady"
       class="degrade"
       theme="warning"
-      title="发送端点未证实，本页处于降级状态"
-      message="MVC 版魔方的「发布通知」在 WebApi 部署上暂无可假设的发送端点。请以 GET /Cube/Apis 实测输出确认端点路径，填入 src/api/notify.ts 的 NOTIFY_SEND_URL 常量 —— 本页即自动启用，无需改代码。"
+      title="发送端点不存在，本页处于降级状态"
+      message="本工程没有 Notify 控制器（实测 GET /api/Admin/Notify → 404），告警由后端作业扫描后写入 Sys_AlertLog，前端只读。后端补上发送动作后，把路径填入 src/api/notify.ts 的 NOTIFY_SEND_URL 常量即可启用，本页无需改代码。"
     />
 
     <t-card :title="'发布通知'" :bordered="false">

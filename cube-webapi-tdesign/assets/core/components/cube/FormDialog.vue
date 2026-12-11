@@ -283,7 +283,9 @@ import {
   serializeMultiValue,
   deserializeRangeValue,
   serializeRangeValue,
+  isEmptyDateValue,
   buildFormRules,
+  isAuditField,
   parseLovListCode,
 } from '../../api/fieldRender';
 import { getApi, postApi } from '../../api/http';
@@ -478,6 +480,11 @@ watch(
       // 日期范围（"2026-01-01,2026-01-31"）→ [start,end] 数组，供 t-date-range-picker 回显；
       // 单值（只存了一个日期）补齐为单日闭区间，避免半空数组导致范围显示错乱。
       else if (it.range) formData[it.name] = deserializeRangeValue(formData[it.name]);
+      // 单值日期：XCode 的空日期是 0001-01-01（不是 NULL），直接回填会被 t-date-picker
+      // 渲染成「1901-01-01」，看着像真实数据。这里统一归一为空串，让控件显示空。
+      else if (it.control === 'date' || it.control === 'datetime') {
+        if (isEmptyDateValue(formData[it.name])) formData[it.name] = '';
+      }
     }
     // 下拉值类型对齐（关键，修复「下拉显示数字 ID 而非名称」）：
     // TDesign t-select 用**严格相等 ===** 匹配 value。options 的 value 来自 lookups 字典键
@@ -672,10 +679,21 @@ async function onConfirm() {
       payload[it.name] = serializeMultiValue(payload[it.name]);
       continue;
     }
-    // 日期范围（[start,end] 数组）→「开始,结束」逗号串提交（实体单列存储）；
-    // 未选/清空 → 空串（清空该列），避免把数组原样提交导致后端绑定失败。
+    // 日期范围（[start,end] 数组）→「开始,结束」逗号串提交（实体单列存储）。
+    // **留空即不写**：两端都没选 → 从 payload 剔除该键，让后端按「未提供」保留原值。
     if (it.range) {
-      payload[it.name] = serializeRangeValue(payload[it.name]);
+      const s = serializeRangeValue(payload[it.name]);
+      if (s === '' || s == null) delete payload[it.name];
+      else payload[it.name] = s;
+      continue;
+    }
+    // 单值日期 / 日期时间：**留空即不写**（同一口径）。
+    // 依据（2026-12-12 实测 PUT /Scheduling/Holiday/{id}）：
+    //   · body 省略 calendarDate            → 原值 2026-04-04 **保持不变**；
+    //   · body 传 calendarDate:"" 或 null   → 落库 0001-01-01（即把日期写空）。
+    // 所以「清空」不能靠传空值表达，只能靠不提供该键。空哨兵（0001-01-01 等）同样剔除。
+    if (it.control === 'date' || it.control === 'datetime') {
+      if (isEmptyDateValue(payload[it.name]) || payload[it.name] === '') delete payload[it.name];
       continue;
     }
     // 单选下拉 / LOV 单选：回填时为匹配 options 被归一为字典 value（字符串键），提交前把
@@ -686,16 +704,41 @@ async function onConfirm() {
       if (typeof v === 'string' && v !== '' && /^-?\d+$/.test(v)) payload[it.name] = Number(v);
     }
   }
-  const r =
-    props.editId == null
-      ? await res.insert(payload)
-      : await res.update(props.editId, payload);
-  if (r.code === 0) {
+  // ★【审计字段铁律 A1 · 纵深防御】审计字段由后端在 OnInsert/OnUpdate 里自动写入，
+  //   前端**不能提交**它们。第一道防线是 buildFormItems 不渲染（表单里根本没有这些项），
+  //   这里再兜一层：无论 formData 因何残留（旧 schema、手工塞入、页面二次赋值），
+  //   提交体一律剔除审计键。
+  //   安全性：PUT 的语义是「省略字段 = 保留原值」（实测），故剔除**不会**把库中的
+  //   创建人/创建时间清空——与「日期留空即不写」同一套依据。
+  //   同时剔除表单里已不可见的只读审计项，避免 disabled 控件的初值被原样回写。
+  for (const k of Object.keys(payload)) {
+    if (isAuditField(k)) delete payload[k];
+  }
+  // 提交异常必须显式提示：后端路由不符（如 404 空响应体）时 axios 会 reject，
+  // 若在这里不接住，用户看到的是「点了保存什么都没发生」——最难自查的一类失败。
+  let r: any;
+  try {
+    r =
+      props.editId == null
+        ? await res.insert(payload)
+        : await res.update(props.editId, payload);
+  } catch (e: any) {
+    const status = e?.response?.status;
+    MessagePlugin.error(
+      status
+        ? `保存失败：接口返回 ${status}（${props.editId == null ? 'POST' : 'PUT'} /${props.area}/${props.controller}）`
+        : `保存失败：${e?.message ?? String(e)}`,
+    );
+    return;
+  }
+  if (r?.code === 0) {
     MessagePlugin.success(props.editId == null ? '已新增' : '已保存');
     emit('saved');
-  } else if (r.fieldErrors?.length) {
+  } else if (r?.fieldErrors?.length) {
     // 后端 EnableFieldValidation 返回的字段级错误
     MessagePlugin.error(r.fieldErrors.map((e: any) => `${e.field}: ${e.message}`).join('；'));
+  } else {
+    MessagePlugin.error(r?.message || '保存失败');
   }
 }
 </script>

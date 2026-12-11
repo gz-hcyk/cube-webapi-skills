@@ -1,57 +1,82 @@
 /**
- * notify.ts — 站内通知传输层（F-01 铃铛 / F-02 消息中心 / F-03 实时流）。
+ * notify.ts — 告警箱数据层（F-01 顶栏铃铛 / F-02 告警中心 / F-04 推送设备）。
  *
- * 端点口径（与 entityTransfer.ts 同一原则 —— 端点集中在这一处，不假设未证实端点）：
- *   · 列表 / 未读数 / 标记已读 / 删除，走 Notify 实体控制器的标准 REST：
- *       GET    /api/Admin/Notify            （分页 + 查询参数）
- *       PUT    /api/Admin/Notify/{id}       （整体更新，标记已读用它改 isRead）
- *       DELETE /api/Admin/Notify/{id}
- *     若目标工程里 Notify 挂在别的区域，改 NOTIFY_BASE 一处即可。
- *   · SSE 实时流（F-03）：**上游未证实**专用推送端点，默认关闭。
- *     NOTIFY_STREAM_URL 填了才启用 EventSource；断线自动重连；轮询兜底永远在跑
- *     （SSE 只作为「更快得知」的通道，不作为数据权威 —— 避免双通道数据源打架）。
+ * ★ 端点实测结论（2026-12-12，本工程 NewLife.Cube 6.17 WebApi + Bearer）：
+ *   GET  /api/Admin/Notify              → **404**（本工程没有 Notify 控制器；WebApi 版魔方
+ *                                          不提供「站内通知」实体，旧常量指向的是不存在的东西）
+ *   GET  /api/Ops/AlertLog              → 200，`{page:{...},data:[...]}`（告警记录 Sys_AlertLog）
+ *   GET  /api/Ops/AlertLog/{id}         → 200 单条
+ *   PUT/POST/DELETE 告警               → 控制器是 `ScopedReadOnlyEntityController`，**只读**
+ * 故本层改读**告警记录**，不再假设任何站内通知端点。
  *
- * 降级：列表端点 404 / 无权限 → 显式返回 { ok:false, reason }，组件给出可读提示，
- * 不静默显示空列表（那会让用户以为「没有通知」）。
+ * ★ 语义口径（必须与后端能力对齐，宁缺毋滥）：
+ *   · **没有「未读」**：AlertLog 无 IsRead 列，也不能写。顶栏徽标改为
+ *     「近 24 小时新增告警数」——服务端可算（实测 `dtStart`/`dtEnd` 过滤生效）。
+ *   · 每条用后端真实的 `recovered` 标注「未恢复 / 恢复通知」，不编造状态。
+ *   · 不再提供「标记已读 / 删除」：没有写端点，做出来就是点了必失败的假按钮。
+ *   · 列表排序用 `sort=pushTime&desc=true`（实测生效；`sort=id` 无效，别用）。
+ *
+ * 降级：端点不可用 → 显式返回 { ok:false, reason }，组件给可读提示，
+ * 不静默显示空列表（那会让用户以为「没有告警」）。
  */
 
 import { http } from './http';
 import { t } from '@/locales';
 import { getToken } from './token';
 
-/** 端点集中地：Notify 实体的 area/controller。端点漂移只改这里 */
-export const NOTIFY_BASE = '/api/Admin/Notify';
+/**
+ * 端点集中地：告警记录实体的 area/controller。
+ * ⚠️ 只写 `/Ops/AlertLog`：消费方是 `http` 实例，其 baseURL 已含 `/api`，
+ *    这里再带 `/api` 会拼成 `/api/api/Ops/AlertLog` → 404（静默轮询失败）。
+ */
+export const ALERT_BASE = '/Ops/AlertLog';
 
-/** F-03 SSE 推送端点。null = 未启用（上游未证实）。证实后填 '/api/Admin/Notify/stream' 之类 */
+/** F-03 SSE 推送端点。null = 未启用（上游无此端点）。证实后填实际路径 */
 export const NOTIFY_STREAM_URL: string | null = null;
 
 /**
- * H-06 通知发送端点。null = 未证实 —— MVC 版魔方的「发布通知」在 WebApi 部署上
- * 没有可假设的对应端点（可能是动作控制器也可能根本没有），**禁止编造**。
- * 证实后填实际路径（如 '/api/Admin/Notify/Publish'），NotifySendView 的发送按钮才可用。
+ * H-06 通知发送端点。null = 不存在 —— 本工程没有 Notify 控制器，告警由后端作业
+ * （定时扫描数据源/作业/异常存量/接口）写入 `Sys_AlertLog`，前端只读。
+ * 若未来新增发送动作，填实际路径（如 '/Ops/AlertLog/Publish'）后 NotifySendView 自动启用。
  */
 export const NOTIFY_SEND_URL: string | null = null;
 
-export interface NotifyMessage {
+/** 告警级别中文名（后端 Level：1=P1 立即推送 2=P2 每日汇总） */
+const LEVEL_TEXT: Record<number, string> = { 1: 'P1', 2: 'P2' };
+
+export interface AlertItem {
   id: string | number;
-  title?: string;
-  content?: string;
-  category?: string;
-  isRead?: boolean;
-  createTime?: string;
-  url?: string; // 处理跳转地址（可选）
+  /** 展示标题：「P1 · 数据源」 */
+  title: string;
+  /** 正文（后端 Message） */
+  content: string;
+  /** 对象类型（数据源 / 作业 / 异常存量 / 接口） */
+  category: string;
+  /** 对象标识（数据源类型、作业编码、接口编号） */
+  targetKey: string;
+  /** 原因编码（ZeroNew / JobFailed / ExceptionBacklog / InterfaceFailed / Recovered） */
+  reason: string;
+  /** 1=P1 2=P2 */
+  level: number;
+  levelText: string;
+  /** 是否恢复通知（后端 Recovered：1=是 0=否） */
+  recovered: boolean;
+  /** 推送时间（空则回退创建时间） */
+  createTime: string;
+  /** 去重键 */
+  alertKey: string;
 }
 
-export interface NotifyPage {
+export interface AlertPage {
   ok: boolean;
-  rows: NotifyMessage[];
+  rows: AlertItem[];
   total: number;
-  unread: number;
-  reason?: string; // ok=false 时的可读原因
+  /** 近 24 小时新增告警数（顶栏徽标用；不请求时为 0） */
+  fresh24h: number;
+  reason?: string;
 }
 
 function pickRows(data: any): { rows: any[]; total: number } {
-  // 兼容三种包裹：{data:[...]} 直接数组 / {data:{list,total}} / {data:{rows,total}}
   const d = data?.data ?? data;
   if (Array.isArray(d)) return { rows: d, total: d.length };
   if (Array.isArray(d?.list)) return { rows: d.list, total: d.total ?? d.list.length };
@@ -59,108 +84,130 @@ function pickRows(data: any): { rows: any[]; total: number } {
   return { rows: [], total: 0 };
 }
 
-const camelKey = (o: any): any => {
-  if (!o || typeof o !== 'object') return o;
-  const out: any = {};
-  for (const k of Object.keys(o)) {
-    const ck = k.startsWith('Is') ? k[0].toLowerCase() + k.slice(1) : k.replace(/^([A-Z])/, (m) => m.toLowerCase());
-    out[ck] = o[k];
-  }
-  return out;
-};
+const pad = (n: number) => String(n).padStart(2, '0');
 
 /**
- * 拉取通知分页 + 未读数。
- * 未读数实现：同条件查 isRead=false 的 total —— 一次请求只做一件事，避免依赖不存在的统计端点。
+ * 后端时间条件一律用 `yyyy-MM-dd HH:mm:ss` 字符串比较。
+ * ⚠️ 上下界都必须带时分秒：只写 `yyyy-MM-dd` 会与落库的 `yyyy-MM-dd 00:00:00`
+ * 比较而漏掉当天整天（DFT-024/DFT-058 已踩过两次）。
  */
-export async function fetchNotifyPage(opts: {
-  page?: number;
-  size?: number;
-  keyword?: string;
-  category?: string;
-  isRead?: boolean | null;
-} = {}): Promise<NotifyPage> {
-  const { page = 1, size = 20, keyword, category, isRead = null } = opts;
-  const params: Record<string, unknown> = { page, pageSize: size };
+function fmtDateTime(d: Date): string {
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  );
+}
+
+function toItem(x: any): AlertItem {
+  const level = Number(x?.level ?? 0);
+  const category = String(x?.targetType ?? '');
+  return {
+    id: x?.id ?? x?.Id ?? 0,
+    title: `${LEVEL_TEXT[level] ?? 'P?'} · ${category || '未知对象'}`,
+    content: String(x?.message ?? ''),
+    category,
+    targetKey: String(x?.targetKey ?? ''),
+    reason: String(x?.reason ?? ''),
+    level,
+    levelText: LEVEL_TEXT[level] ?? 'P?',
+    recovered: Number(x?.recovered ?? 0) === 1,
+    createTime: String(x?.pushTime ?? x?.createTime ?? ''),
+    alertKey: String(x?.alertKey ?? ''),
+  };
+}
+
+/**
+ * 拉取告警分页。
+ * @param opts.page      页码（1 起；后端参数名是 **pageIndex**，不是 page）
+ * @param opts.size      每页条数（pageSize）
+ * @param opts.keyword   关键字（后端 `Q`，模糊匹配；实测 q/Q 均可）
+ * @param opts.level     级别过滤（1=P1 2=P2）
+ * @param opts.targetType 对象类型过滤
+ * @param opts.fresh24h  是否同时统计近 24 小时新增（顶栏徽标用，多一次轻量请求）
+ */
+export async function fetchAlertPage(
+  opts: {
+    page?: number;
+    size?: number;
+    keyword?: string;
+    level?: number | null;
+    targetType?: string;
+    fresh24h?: boolean;
+  } = {},
+): Promise<AlertPage> {
+  const { page = 1, size = 20, keyword, level = null, targetType, fresh24h = false } = opts;
+  const params: Record<string, unknown> = {
+    pageIndex: page,
+    pageSize: size,
+    // 后端默认按 Id 升序（最旧在前）；告警箱要「最新在前」，实测仅 pushTime 排序生效
+    sort: 'pushTime',
+    desc: 'true',
+  };
   if (keyword) params.q = keyword;
-  if (category) params.category = category;
+  if (level) params.level = level;
+  if (targetType) params.targetType = targetType;
+
   try {
-    let unread = 0;
-    if (isRead !== false) {
-      // 未读统计只在「非纯未读视图」下需要（纯未读视图 total 即未读数）
-      const ur = await http.get(NOTIFY_BASE, { params: { ...params, isRead: false, pageSize: 1 } });
-      unread = pickRows(ur.data).total;
+    let fresh = 0;
+    if (fresh24h) {
+      const now = new Date();
+      const before = new Date(now.getTime() - 24 * 3600 * 1000);
+      const fr = await http.get(ALERT_BASE, {
+        params: {
+          pageIndex: 1,
+          pageSize: 1,
+          dtStart: fmtDateTime(before),
+          dtEnd: fmtDateTime(now),
+        },
+      });
+      fresh = pickRows(fr.data).total;
     }
-    const r = await http.get(NOTIFY_BASE, { params: { ...params, ...(isRead === null ? {} : { isRead }) } });
+    const r = await http.get(ALERT_BASE, { params });
     const { rows, total } = pickRows(r.data);
-    return {
-      ok: true,
-      rows: rows.map(camelKey).map((x: any) => ({
-        id: x.id ?? x.ID,
-        title: x.title,
-        content: x.content ?? x.message,
-        category: x.category,
-        isRead: x.isRead === true || x.isread === true,
-        createTime: x.createTime,
-        url: x.url,
-      })),
-      total,
-      unread: isRead === false ? total : unread,
-    };
+    return { ok: true, rows: rows.map(toItem), total, fresh24h: fresh };
   } catch (err: any) {
     const status = err?.response?.status;
     return {
       ok: false,
       rows: [],
       total: 0,
-      unread: 0,
+      fresh24h: 0,
       reason: status
-        ? `Notify 端点返回 ${status}（${NOTIFY_BASE}）。若本工程未启用站内通知，可移除顶栏 NotifyBell；若区域不同，改 api/notify.ts 的 NOTIFY_BASE。`
-        : `Notify 端点不可达：${err?.message ?? t('网络错误')}（${NOTIFY_BASE}）`,
+        ? `告警端点返回 ${status}（${ALERT_BASE}）。请确认后端已启动且当前账号拥有「告警记录」菜单的查看权限。`
+        : `告警端点不可达：${err?.message ?? t('网络错误')}（${ALERT_BASE}）`,
     };
   }
 }
 
-/**
- * 标记已读：走实体更新 **PUT /{area}/{controller}**（主键在 body，**不是** PUT /{base}/{id}）。
- * 契约依据同 useEntityResource.update：NewLife.Cube WebApi 的 ObjectController 路由是
- * `[HttpPut("/[area]/[controller]")] Update(TObject obj)` —— 写 `/Notify/{id}` 会 405。
- * 因此这里必须带全行（只改 isRead 会丢其它列，后端按整对象更新）。
- */
-export async function markNotifyRead(msg: NotifyMessage): Promise<void> {
-  await http.put(NOTIFY_BASE, { ...msg, isRead: true });
-}
-
-/** 删除单条通知：DELETE /{area}/{controller}/{id}（删除路由带 id，与更新不同） */
-export async function deleteNotify(id: string | number): Promise<void> {
-  await http.delete(`${NOTIFY_BASE}/${id}`);
-}
-
 /* ---------------------------------------------------------------------------
  * F-03：SSE 实时流（可选启用）。
- * EventSource 无法带 Authorization 头（浏览器限制）—— 令牌放 query（token 参数名
- * 以目标工程网关为准）。端点未配置时 connectStream 返回 null，组件只用轮询。
+ * EventSource 无法带 Authorization 头（浏览器限制）—— 令牌放 query。
+ * 端点未配置时 connectStream 返回 null，组件只用轮询。
  * ------------------------------------------------------------------------- */
 
 export interface NotifyStreamHandle {
   close: () => void;
 }
 
-export function connectNotifyStream(onMessage: (m: NotifyMessage) => void): NotifyStreamHandle | null {
+export function connectAlertStream(onMessage: (m: AlertItem) => void): NotifyStreamHandle | null {
   if (!NOTIFY_STREAM_URL) return null; // 未证实端点：不启用，轮询兜底
   const es = new EventSource(`${NOTIFY_STREAM_URL}?token=${encodeURIComponent(getToken() ?? '')}`);
   es.onmessage = (ev) => {
     try {
-      onMessage(JSON.parse(ev.data) as NotifyMessage);
+      onMessage(toItem(JSON.parse(ev.data)));
     } catch {
       /* 非 JSON 心跳帧忽略 */
     }
   };
-  // EventSource 断线自动重连是浏览器内建行为；onerror 无需手动重连逻辑
   return { close: () => es.close() };
 }
 
-/** H-06 通知发送负载（字段对齐 Notify 实体：category/title/content/url） */
+/* ---------------------------------------------------------------------------
+ * F-02 告警中心（只读）
+ * ★ 不提供 markRead / remove：AlertLog 控制器只读，任何写操作都 404/405。
+ * ------------------------------------------------------------------------- */
+
+/** H-06 通知发送负载（字段对齐告警记录：category/title/content） */
 export interface NotifySendPayload {
   category?: string;
   title: string;
@@ -171,29 +218,25 @@ export interface NotifySendPayload {
 /**
  * 发送/发布公告（H-06）。NOTIFY_SEND_URL 未证实时显式抛错（不静默、不编造）。
  */
-export async function sendNotification(payload: NotifySendPayload): Promise<void> {
+export async function sendNotification(_payload: NotifySendPayload): Promise<void> {
   if (!NOTIFY_SEND_URL) {
     throw new Error(
-      '通知发送端点未证实（api/notify.ts 的 NOTIFY_SEND_URL = null）。' +
-        '请以 GET /Cube/Apis 实测输出确认发送端点后填入常量，本页发送按钮才会启用。',
-    )
+      '本工程没有通知发送端点：告警由后端作业扫描后写入 Sys_AlertLog，前端只读。' +
+        '（api/notify.ts 的 NOTIFY_SEND_URL = null）',
+    );
   }
-  await http.post(NOTIFY_SEND_URL, payload)
+  await http.post(NOTIFY_SEND_URL, _payload);
 }
 
 /* ---------------------------------------------------------------------------
  * F-04：移动端推送设备注册/注销。
- * 端点按《魔方皮肤功能清单》口径：POST /Notify/RegisterDevice、/Notify/UnregisterDevice。
- * 设备唯一码 deviceCode 由前端生成并持久化（localStorage），注册/注销都以它为幂等键 ——
- * 同一浏览器重复注册只对应一台设备；deviceCode 生成后不再变化（注销也不删码，
- * 避免注销重注产生新码在后端堆积僵尸行）。
- * 运行期降级：端点 404 / 无权限 → { ok:false, reason }，UI 卡片给可读指引，不静默失败。
+ * ★ 实测（2026-12-12）：`POST /api/Admin/Notify/RegisterDevice` → 404（无 Notify 控制器），
+ *   故常量置 null —— 消息中心里的设备卡片自动隐藏（`pushEnabled = !!URL`）。
+ *   将来后端补了推送网关，填回实际路径即可，组件零改动。
  * ------------------------------------------------------------------------- */
 
-/** F-04 设备注册端点。设为 null 可整体停用推送设备功能（消息中心的设备卡片随之隐藏） */
-export const NOTIFY_DEVICE_REGISTER_URL: string | null = '/api/Admin/Notify/RegisterDevice';
-/** F-04 设备注销端点 */
-export const NOTIFY_DEVICE_UNREGISTER_URL = '/api/Admin/Notify/UnregisterDevice';
+export const NOTIFY_DEVICE_REGISTER_URL: string | null = null;
+export const NOTIFY_DEVICE_UNREGISTER_URL: string | null = null;
 
 export interface PushDeviceInfo {
   /** 设备唯一码（前端生成持久化，幂等键） */
@@ -249,13 +292,12 @@ export function isDeviceRegisteredLocally(): boolean {
 
 export interface DeviceOpResult {
   ok: boolean;
-  reason?: string; // ok=false 时的可读原因（含排查指引）
+  reason?: string;
 }
 
 function deviceErrText(err: any, op: string): string {
   const status = err?.response?.status;
-  if (status === 404)
-    return `推送设备端点返回 404：后端未实现 /Notify/RegisterDevice（或目标工程未启用移动端推送）。`;
+  if (status === 404) return `推送设备端点返回 404：后端未实现该端点（或未启用移动端推送）。`;
   if (status) return `推送设备${op}失败：端点返回 ${status}。`;
   return `推送设备${op}失败：${err?.message ?? '网络错误'}`;
 }
@@ -263,7 +305,7 @@ function deviceErrText(err: any, op: string): string {
 /** 注册本设备到推送通道（幂等：同 deviceCode 重复注册由后端按唯一键处理） */
 export async function registerPushDevice(info: PushDeviceInfo = collectDeviceInfo()): Promise<DeviceOpResult> {
   if (!NOTIFY_DEVICE_REGISTER_URL) {
-    return { ok: false, reason: '推送设备功能未启用（api/notify.ts 的 NOTIFY_DEVICE_REGISTER_URL = null）。' };
+    return { ok: false, reason: '推送设备功能未启用（后端无此端点，见 api/notify.ts）。' };
   }
   try {
     await http.post(NOTIFY_DEVICE_REGISTER_URL, info);
@@ -274,8 +316,11 @@ export async function registerPushDevice(info: PushDeviceInfo = collectDeviceInf
   }
 }
 
-/** 注销本设备。deviceCode 保留不删（见上注释），只清「已注册」标记 */
+/** 注销本设备 */
 export async function unregisterPushDevice(deviceCode: string = getDeviceCode()): Promise<DeviceOpResult> {
+  if (!NOTIFY_DEVICE_UNREGISTER_URL) {
+    return { ok: false, reason: '推送设备功能未启用（后端无此端点，见 api/notify.ts）。' };
+  }
   try {
     await http.post(NOTIFY_DEVICE_UNREGISTER_URL, { deviceCode });
     localStorage.removeItem(DEVICE_REGISTERED_KEY);

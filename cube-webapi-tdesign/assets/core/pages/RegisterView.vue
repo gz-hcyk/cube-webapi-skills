@@ -309,6 +309,8 @@ function goLogin() {
 <style scoped>
 .code-row { display: flex; gap: 8px; width: 100%; }
 .code-row .t-input { flex: 1; }
+/* OAuth 回跳注册提示条：与下方表单留出间距 */
+.oauth-hint { margin-bottom: 16px; }
 .captcha-img {
   height: 40px; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--td-component-border);

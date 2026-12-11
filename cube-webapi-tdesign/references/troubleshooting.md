@@ -924,3 +924,48 @@ print(txt[max(0, i-3000):i+3000])                 # 取上下文即得完整视�
 修法：`fetch` + `ReadableStream` 手工解析 SSE（帧 `data: {json}\n\n`，注意跨 chunk 半帧）；
 `AbortController` 顺带解决「停止生成」。这是 H1「唯一 HTTP 层」的**唯一豁免点**——
 豁免条件是「鉴权头必须复用同一令牌来源」，并在代码注释里写明理由，否则下次审查会被当违规改回去。
+
+## G25 ★★★ 审计字段（Create*/Update*）跑进了新增/编辑表单：过滤全集与判定口径分家（2026-12-12 ATTS 实测修复）
+
+症状：`Meta` 的 `form` 组里带 `CreateUserID`/`CreateTime`/`CreateIP`/`UpdateUserID`/`UpdateTime`/`UpdateIP`，
+前端照单渲染 → 新增/编辑弹窗里出现 6 个「创建时间、更新 IP」之类输入框，**可以改、也会被提交**。
+
+根因（三层，缺一层都修不干净）：
+1. `buildFormItems` 只过滤 `primaryKey || isIdentity`，**没排除审计字段** → 渲染进表单；
+2. `buildFormRules` 同样只跳过主键/自增 → 审计字段还会被推断成「必填」（`nullable=false` 时）；
+3. `resolveFieldBehavior().readOnly` 只认后端下发的 `f.readOnly === true`，不认字段名 → 万一有人绕过 items 渲染，仍是可编辑态。
+
+另有一个隐性问题：`SYSTEM_MANAGED_FIELDS` 常量**只服务 `inferRequired`**（防误判必填），
+没复用到渲染/提交链路；`useLookups` 里还有一份**更窄的私有** `isAuditField`（只认
+`createuserid/updateuserid/(create|update)userids`）用于「不拉外键字典」。两份实现口径不同 →
+一个缺陷修了另一个还在。
+
+修法（收敛成单一判定，四处共用）：
+- `fieldRender.ts` 新增导出 `isAuditField(f: DataField | string)`，按**基名**判定：
+  小写 → 剥尾部复数 `s`（`createuserids`→`createuserid`）→ 剥尾部 `name`/`id` → 比对
+  `{createuser, createtime, createip, updateuser, updatetime, updateip}`。
+  传对象时**连带检查 `mapField`**，覆盖 `CreateUserName`（映射自 `CreateUserID`）。
+- `buildFormItems`：`if (!isSearch && isAuditField(f)) return false;` —— **搜索栏保留**（按创建时间/创建人筛是正当需求，且搜索项不写库）。
+- `buildFormRules`：`if (withRequired && isAuditField(f)) continue;` —— 表单场景本就不渲染，搜索场景也不该有必填/格式规则。
+- `resolveFieldBehavior`：`readOnly: f.readOnly === true || isAuditField(f)`。
+- `useLookups`：删掉私有实现，`import { isAuditField } from './fieldRender'`。
+- `FormDialog.onConfirm`：组装完 `payload` 后 `for (const k of Object.keys(payload)) if (isAuditField(k)) delete payload[k]` —— 纵深防御。
+
+**为什么剔除提交键是安全的**：`PUT /{实体}/{id}` 语义是「省略字段 = 保留原值」。实测 `Holiday`：
+POST 后 `createTime=01:17:07`；随后 PUT（body 无任何审计键）→ 响应里 `createTime` **仍是 01:17:07**，
+`updateTime` 变成 `01:17:34` —— 剔除既不误清原值，后端 `OnUpdate` 也照常刷新。
+
+实测取证（`Scheduling/Holiday` + `People/Employee`）：
+
+| 核对点 | 结果 |
+|---|---|
+| `Meta.form` 下发审计列 | Holiday 13 项含 6 项审计 / Employee 28 项含 6 项 → **过滤确实在前端** |
+| 新增弹窗表单项 | 6 / 21 项，审计项 **0** |
+| 编辑弹窗表单项 | 同上，审计项 **0**，回填不发散 |
+| `POST` 提交体 | 5 个业务键，审计键 **0** |
+| `PUT` 提交体 | 7 个业务键，审计键 **0** |
+| 列表表头 | 仍含「更新时间」→ 展示不受影响 |
+
+排查提示：验收 E2E 时 **不要用 `.t-dialog` 裸选择器** —— TDesign 的 FormDialog 常驻 DOM，
+关闭后节点仍在，`.t-dialog` 会命中隐藏实例，表现为「点了没反应/取到空值」。一律用
+`.t-dialog:visible`，按钮要限定 `.t-dialog__footer` 内（否则会命中表格行内同名按钮或日期面板的「确定」）。
