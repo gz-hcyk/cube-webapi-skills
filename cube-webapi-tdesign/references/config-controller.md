@@ -12,9 +12,39 @@
 | **Get** | 读取 `Config<T>.Current` | **单个配置对象**（属性即设置项） |
 | **Update** | 线程安全 `Copy + Save` | 回存整对象 |
 
-**它不暴露 `GetPage` 列表字段元数据接口，也没有 `Index` 列表接口**；但**提供 `GetFields` 字段元数据接口**
-（`?kind=EditForm` 返回 `DataField[]`，足以驱动单表单页）。这与实体控制器
+**它不暴露 `GetPage` 列表字段元数据接口，也没有 `Index` 列表接口**；字段元数据经 `GetFields` 或
+`Meta` 取得（**两个动作名都要试，见下表**）。这与实体控制器
 （`EntityController`/`ReadOnlyEntityController`，自动提供 GetPage + Index + CRUD）本质不同。
+
+### 1.1 ★ 元数据动作名随版本漂移（2026-12-12 实测，必读）
+
+| 动作 | Cube 6.13 | **Cube 6.17（本工程）** | 备注 |
+|------|-----------|------------------------|------|
+| `GET /{area}/{ctrl}/GetPage` | 404 | **404** | 从来没有过，符合预期 |
+| `GET /{area}/{ctrl}/GetFields?kind=EditForm` | 200 | **404** ⚠️ | 旧文档的唯一依据，本版已不可用 |
+| `GET /{area}/{ctrl}/Meta` | — | **200** ✅ | 返回 `{entity, setting, form}` |
+
+**`Meta` 的形态与实体页一致，只是内容更简单**（`ConfigController` 对应单对象，故无列表段）：
+
+```
+{ entity: {name:"CubeSetting", displayName:"魔方设置"},
+  setting: {...},
+  form: [ {name:"Debug", displayName:"调试", description:"...", category:"通用",
+           typeName:"Boolean", nullable:true, required:false, virtual:true}, ... ] }
+```
+
+- `form` 是**增改共用**表单集；`list` / `add` / `detail` / `search` 对本类控制器**为空数组**。
+- **5 个配置控制器实测**（Cube / Sys / Core / XCode / Star）：`Meta` 全部 200，`GetFields` 全部 404。
+  `form` 段长度分别为 112 / 8 / 16 / 25 / 11。
+- **字段带 `category`** → `ConfigView` 会据此分 tab（Cube 实测 8 个 tab：通用/安全/用户登录/单点登录/存储/界面配置/AI/系统）。
+
+**只探 `GetFields` 的后果不是报错，而是静默空白**：元数据取不到 → 退回「按 `model` 键推断控件」→
+但 `model` 是上一次的渲染结果，首次加载必为空 → 一个字段也渲染不出，页面只剩「保存/重置」。
+这正是「系统管理 → 设置中心没有数据」的真实现象（不是没权限、不是数据库没数据）。
+
+> 同一类「动作名版本漂移」在实体页已踩过（`GetPage` → `Meta`，见 `useEntityResource.loadSchema`
+> 的 `for (const act of ['/Meta', '/GetPage'])`）。配置页当时漏改。**新增任何元数据取数点，
+> 一律按候选列表回退，不要单点硬编码。**
 
 ## 2. 为什么不能走 ListPage
 
@@ -37,15 +67,30 @@
    能走 `ListPage`）；真正的 `ConfigController<T>` 反而不带 Config 名（`Cube`/`Sys`/`XCode`/`Core`）。
    故注册表**必须显式列出**，不能靠「名字含 Config 就当配置页」自动判定，否则 `MailConfig` 会被误判崩溃。
    新增配置控制器只需往注册表追加 `'Admin/OrderSetting': { kind:'config', view: ConfigView }`。
-2. **数据获取（两层，优先元数据）**：
-   - 先 `GET /api/{area}/{controller}/GetFields?kind=EditForm` 取 `DataField[]`（元数据）；
+2. **数据获取（两层，优先元数据；动作按候选表回退）**：
+   - 先按 `META_ACTIONS` **依次探测** `GET /api/{area}/{controller}/Meta`，
+     再退 `GET /api/{area}/{controller}/GetFields?kind=EditForm`，取 `DataField[]`；
+     字段提取用 `extractMetaFields()`，优先序 `editForm → addForm → list → form`。
    - 再 `GET /api/{area}/{controller}` 拿回**单个配置对象**回填——注意它**不**走 `extractListPayload`
      （无 `rows`/`page` 包裹），`ConfigView` 内部按信封（有 `code` 取 `data`）或裸对象自动解包。
-   `GetFields` 不可用（老部署）时退回静态 `fields` / JS 动态推断兜底。
+   - 元数据全部不可用时退回静态 `fields` / JS 动态推断兜底。**兜底键必须取自刚取回的对象
+     （`Object.keys(obj)`），不能取 `Object.keys(model)`**——`model` 是上次渲染结果，首次加载必为空，
+     用它会一个字段都推断不出（这正是「静默空白」的最后一环）。两者皆空时显式 `warning` 提示。
 3. **渲染（元数据驱动，标准落地）**：`ConfigView` 复用 `buildFormItems`/`buildFormRules`（与实体表单同源、
    组件选型/校验一致）。这是「元数据驱动、不硬编码」总原则的**正常落地**，不再是硬编码例外。
    字段 `fields` prop 仅作 `GetFields` 不可用时兜底（中文 label / 选项）。
-4. **保存**：`POST /api/{area}/{controller}`（`Update`）回存整对象；成功提示后重新 `GET` 刷新。
+4. **保存（方法与载荷都别想当然，2026-12-12 实测）**：
+   - **方法**：`PUT /api/{area}/{controller}`（`Update`）→ **200**；同一路径 `POST` → **404 且响应体为空**
+     （axios reject → 界面只有「保存失败：Request failed with status code 404」，看不出是方法不对）。
+     故 `saveMethod` 默认 `'PUT'`，且 `save()` 在 **404/405** 时自动换另一个方法重试一次
+     （旧版/个别部署相反）；业务错误（信封 code≠0）原样抛出，不重试。
+   - **载荷必须整对象**：以最近一次 `GET` 的原始对象为基底（`lastLoaded`），再把表单值按大小写不敏感
+     写回原键（`buildPayload()`）。理由：`ConfigController<T>.Update` = `current.Copy(value, ignoreNull: **false**)`，
+     少传的**字符串属性会被写成 null**——只提交表单字段＝把没渲染出来的设置全抹掉（数据丢失事故，
+     见 `cube-webapi-backend` `references/troubleshooting.md`）。实测 `Admin/XCode`：表单只渲染 8 项、
+     后端 25 键，整对象回传后 25 键零差异；若按表单字段提交，另外 17 键必被清空。
+   - **按原键名提交**（Pascal），不要 camelCase：同一属性以两种大小写同时出现时，绑定结果取决于解析器顺序。
+   - 成功提示「配置已保存」后重新 `GET` 刷新（`Config<T>.Current` 是进程级缓存，重取即见新值）。
 
 ## 4. 用法示例（以 OrderSetting 为例）
 
@@ -93,8 +138,9 @@ import { orderSettingFields } from '@/configs/orderSetting';
 
 `ConfigView` 复用技能封装的 `@/api/http`（`getApi`/`postApi`/`putApi` + `Authorization: Bearer` 令牌拦截器；`http` 实例 `baseURL` 已含 `/api`，故路径**只写 `/{area}/{controller}`、不要自带 `/api`**，否则双前缀 404）。
 内部 `unwrap()` 自动区分**信封**（有 `code` 字段取 `data`）与**裸对象**（直接当配置对象），两种后端返回
-形态都兼容。若后端 `ConfigController<T>` 的 Update 用 `PUT` 而非 `POST`，把 `saveMethod="PUT"` 传入即可；
-端点也可经 `loadUrl`/`saveUrl` 自定义。
+形态都兼容。**本版（Cube 6.17）保存只认 `PUT`**，`saveMethod` 默认值已是 `'PUT'`，通常无需传；
+若遇到旧版只认 `POST` 的部署，组件内部会按 404/405 自动回退，也可显式 `saveMethod="POST"`
+（首选顺序会反过来）。端点可经 `loadUrl`/`saveUrl` 自定义。
 
 ## 5. 防坑清单
 
@@ -113,6 +159,10 @@ import { orderSettingFields } from '@/configs/orderSetting';
 ## 6. 字典字段（枚举 / 值集）：配置页最容易漏的一条链路
 
 > 实测环境：Cube **6.13.2026.802**（2026-10-22）。跨版本请先按 §6.5 抓一次 `GetFields` 复核。
+>
+> **复核结论更新（2026-12-12，Cube 6.17.2026.1202）**：`GetFields` 在 6.17 已 **404**，
+> 必须改用 `Meta`；`Meta` 返回的 `form` 段字段**带 `category`**，`ConfigView` 据此分 tab 生效。
+> 详见 §1.1。
 
 ### 6.1 现象与根因（**两条叠加**，只修一条都不见效）
 

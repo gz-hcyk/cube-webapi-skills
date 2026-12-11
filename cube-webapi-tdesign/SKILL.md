@@ -840,8 +840,21 @@ export function usePerms() {
 
 ### 4.17 特殊基础控制器 ConfigController<T>（无 GetPage，单列处理）
 
-`ConfigController<T>`（后端见 backend §9）：只提供 Get（读 `Config<T>.Current` 单对象）+ Update（Copy+Save）；**无 `GetPage`/`Index` 列表接口，但有 `GetFields`**（`?kind=EditForm` 返回 `DataField[]`）。**绝不能塞进 `ListPage`**（`loadSchema` 调 GetPage 404 → 空白表）。
-处理：① 路由识别——不能靠命名启发式（`MailConfig`/`OAuthConfig`/`SmsConfig`/`Parameter` 实际都是 `EntityController`；真 `ConfigController<T>` 反而不带 Config 名：`Cube`/`Sys`/`XCode`/`Core`），必须走 `SPECIAL_CONTROLLERS` 注册表显式声明；② 取数：`GetFields?kind=EditForm`（元数据）+ `GET /{area}/{controller}`（单对象，**不走 `extractListPayload`**）；③ 渲染：复用 `buildFormItems`/`buildFormRules` 元数据驱动（不可用时静态/推断兜底）+ 按 `category` 分 tab（复用 `groupFormItemsByCategory`，默认分组「基础设置」可 `defaultCategory` 覆盖）；④ 保存 `POST /{area}/{controller}` 回存。**⑤ 字典字段（易漏）**：框架 `GetFields` 既不下发 `dataSource` 也不下发 `lovCode` → 枚举/字典字段会显示裸数字；须由后端映射端点补 `lovCode` 再走 `useLov`，且 `selectFormControl` **不看 `lovCode`**，有选项时必须提升为 `select`、并把选项值域按「数值型 typeName ‖ 枚举类型」转成 number（否则严格匹配失败仍显示数字）。详见 `references/config-controller.md` §6。可复用：`assets/core/components/cube/ConfigView.vue`、`references/config-controller.md`。
+`ConfigController<T>`（后端见 backend §9）：只提供 Get（读 `Config<T>.Current` 单对象）+ Update（Copy+Save）；**无 `GetPage`/`Index` 列表接口**，字段元数据经 `Meta` 或 `GetFields` 取得。**绝不能塞进 `ListPage`**（`loadSchema` 调 GetPage 404 → 空白表）。
+
+> ★**【动作名漂移，2026-12-12 实测】Cube 6.13 的 `GET /{area}/{ctrl}/GetFields?kind=EditForm` 返回 200，
+> 但本工程 **Cube 6.17 该端点 404**，必须改用 `GET /{area}/{ctrl}/Meta`（200，返回 `{entity,setting,form}`）。
+> 5 个配置控制器（Cube/Sys/Core/XCode/Star）全部如此，`form` 段长度 112/8/16/25/11。
+> **只探 `GetFields` 的表现不是报错而是静默空白**：元数据为空 → 退回「按 model 键推断」→ 首次加载 model 也空
+> → 一个字段都渲染不出，页面只剩「保存/重置」。正是「设置中心没有数据」的成因。
+> 故 `ConfigView.loadMeta` 按候选表 `META_ACTIONS = ['/Meta', '/GetFields']` 依次回退，**禁止单点硬编码**。
+
+> ★**【保存方法与载荷，2026-12-12 实测】** 本版保存 `PUT /{area}/{ctrl}` → **200**；同路径 `POST` → **404（响应体为空）**，
+> 界面只显示「保存失败：Request failed with status code 404」，看不出是方法错。故 `saveMethod` 默认 `'PUT'`，
+> `save()` 在 404/405 时换另一方法重试一次。**载荷必须整对象回传**：`ConfigController<T>.Update` 走
+> `current.Copy(value, ignoreNull:false)`，只提交表单字段＝把未渲染的字符串属性写成 null（数据丢失）。
+> 实测 `Admin/XCode`：表单 8 项 / 后端 25 键，整对象回传后 25 键零差异。详见 `references/config-controller.md` §3 步骤 4。
+处理：① 路由识别——不能靠命名启发式（`MailConfig`/`OAuthConfig`/`SmsConfig`/`Parameter` 实际都是 `EntityController`；真 `ConfigController<T>` 反而不带 Config 名：`Cube`/`Sys`/`XCode`/`Core`），必须走 `SPECIAL_CONTROLLERS` 注册表显式声明；② 取数：按候选表探测 `Meta` → `GetFields?kind=EditForm`（元数据）+ `GET /{area}/{controller}`（单对象，**不走 `extractListPayload`**）；③ 渲染：复用 `buildFormItems`/`buildFormRules` 元数据驱动（不可用时静态/推断兜底）+ 按 `category` 分 tab（复用 `groupFormItemsByCategory`，默认分组「基础设置」可 `defaultCategory` 覆盖）；④ 保存 `PUT /{area}/{controller}`（**默认 PUT；`POST` 在本版 404 且体为空**）回存**整对象**——以最近一次 GET 的原始对象为基底再覆盖表单值，切勿只提交表单字段（`Copy(ignoreNull:false)` 会把其余字符串列写空）。**⑤ 字典字段（易漏）**：框架 `GetFields` 既不下发 `dataSource` 也不下发 `lovCode` → 枚举/字典字段会显示裸数字；须由后端映射端点补 `lovCode` 再走 `useLov`，且 `selectFormControl` **不看 `lovCode`**，有选项时必须提升为 `select`、并把选项值域按「数值型 typeName ‖ 枚举类型」转成 number（否则严格匹配失败仍显示数字）。详见 `references/config-controller.md` §6。可复用：`assets/core/components/cube/ConfigView.vue`、`references/config-controller.md`。
 
 ### 4.18 非实体 ControllerBaseX 控制器（自定义端点专属页）
 
@@ -993,7 +1006,7 @@ import type { MenuValue, RadioValue, SwitchValue, InputNumberValue, SelectValue,
 | 类别 | 判据 | 组件 |
 |---|---|---|
 | ① 实体 | `GetPage` 200 | `ListPage` + `FormDialog` + `DetailDrawer`（零新增页） |
-| ② 配置 | `GetPage` 404 且有 `GetFields` + 单对象 `Get`/`Update` | `ConfigView` |
+| ② 配置 | `GetPage` 404 且有 `Meta`（或旧版 `GetFields`）+ 单对象 `Get`/`Update` | `ConfigView` |
 | ③ 工具 | `GetPage` 404 且为自定义端点（Db/File/Index/Widget…） | 专属页 + `specialControllers.ts` 登记 |
 
 **已随 core 落地的专用页**：`DbView`（数据库）、`FileView`（文件管理）、`ServerInfoView`（服务器信息 / 监控）、

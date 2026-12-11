@@ -969,3 +969,147 @@ POST 后 `createTime=01:17:07`；随后 PUT（body 无任何审计键）→ 响�
 排查提示：验收 E2E 时 **不要用 `.t-dialog` 裸选择器** —— TDesign 的 FormDialog 常驻 DOM，
 关闭后节点仍在，`.t-dialog` 会命中隐藏实例，表现为「点了没反应/取到空值」。一律用
 `.t-dialog:visible`，按钮要限定 `.t-dialog__footer` 内（否则会命中表格行内同名按钮或日期面板的「确定」）。
+
+## G26 ★★★ 系统管理 → 设置中心（ConfigView）没有数据：只探 `GetFields`，本版已改叫 `Meta`
+
+### 症状
+进入「系统管理 → 设置中心」（`/entity/Admin/Cube`），导航条（基本设置/系统设置/…）正常显示，
+卡片标题正常（`Admin / Cube`），但**表单区一个字段都没有**，只剩底部「保存」「重置」两个按钮。
+没有报错、没有红字、没有控制台异常 —— 纯静默空白，容易误判成「没权限」或「数据库没配置」。
+Cube / Sys / Core / XCode / Star 五个设置页**全部**如此。
+
+### 根因
+`ConfigView.loadMeta()` 只请求一个端点：
+
+```ts
+const env = await getApi<any>(`${_loadUrl.value}/GetFields?kind=${props.fieldsKind}`);
+```
+
+而本工程 **Cube 6.17 的 `GetFields` 已不存在**：
+
+| 端点 | 6.13 | **6.17（本工程）** |
+|------|------|-------------------|
+| `GET /api/Admin/Cube/GetFields?kind=EditForm` | 200 | **404** |
+| `GET /api/Admin/Cube/Meta` | — | **200**（`{entity,setting,form}`，form=112 项） |
+| `GET /api/Admin/Cube`（单对象） | 200 | 200（112 个键） |
+
+取不到元数据后代码走兜底，而兜底**又错了一处**：
+
+```ts
+const keys = metaLoaded.value ? metaFields... : Object.keys(model);  // ← model 此刻必为空
+```
+
+`model` 是上一次渲染的结果，`Object.keys(model)` 首次加载**必然返回空数组** → 推断不出任何字段
+→ `renderFields` 为空 → 表单空白。两处叠加，表现为「完全没数据」。
+
+### 修法（`components/cube/ConfigView.vue`，三处）
+
+1. **动作按候选表回退**，禁止单点硬编码：
+
+```ts
+const META_ACTIONS = [
+  { path: '/Meta', withKind: false },
+  { path: '/GetFields', withKind: true },
+];
+async function loadMeta(): Promise<boolean> {
+  for (const act of META_ACTIONS) {
+    const url = `${_loadUrl.value}${act.path}${act.withKind ? `?kind=${props.fieldsKind}` : ''}`;
+    try {
+      const fields = extractMetaFields(unwrap(await getApi<any>(url)));
+      if (fields.length) { metaFields.value = fields; metaLoaded.value = true; return true; }
+    } catch { /* 该动作不可用 → 试下一个 */ }
+  }
+  metaFields.value = []; metaLoaded.value = false; return false;
+}
+```
+
+2. **`extractMetaFields` 认 `Meta.form`**，优先序 `editForm → addForm → list → form`；
+   再补 `raw.form` / `raw.fields` / 裸数组三条直读兜底（`normalizeSchema` 已能把 `form` 映射到
+   `editForm`/`addForm`，但个别部署只回 `form` 不带 `setting`，需兜住）。
+
+3. **兜底键取自刚取回的对象**（这是第二处 bug 的修复点）：
+
+```ts
+// ❌ 旧：首次加载 model 为空 → 推断不出字段
+const keys = metaLoaded.value ? metaFields.map(...) : Object.keys(model);
+// ✅ 新：用服务端刚返回的 obj
+const keys = metaLoaded.value
+  ? metaFields.value.map((f) => ({ name: formItemName(f), orig: f.name }))
+  : Object.keys(obj).map((k) => ({ name: camel(k), orig: k }));
+```
+
+元数据与单对象**都为空**时补 `MessagePlugin.warning`，不留静默空白。
+
+### 验证（Playwright 实测，2026-12-12）
+| 页面 | 修复前 formItem | 修复后 formItem | tab |
+|------|----------------|----------------|-----|
+| `Admin/Cube` | **1**（只有提交行） | **15** | 8 个（通用/安全/用户登录/单点登录/存储/界面配置/AI/系统） |
+| `Admin/Sys` | **1** | **9** | 1（无 category） |
+| `Admin/Core` | **1** | **17** | 1 |
+| `Admin/XCode` | **1** | **8** | 4 个（日志/数据库/迁移/缓存） |
+
+请求序列确认：`200 /api/Admin/Cube/Meta` → `200 /api/Admin/Cube`，不再有 404 的 `GetFields`。
+
+### 排查提示
+- **先看请求，不要先怀疑权限**：F12 Network 里若只有 `GET /api/Admin/Cube` 而没有 `Meta`，
+  就是端点名不对；`GetFields` 返回 404 且 body 为空，是「动作不存在」，不是「无权限」（无权限是 401/403）。
+- **`Meta` 在配置控制器上 `list`/`add`/`detail`/`search` 都是空数组**，只有 `form` 有内容。
+  别因为 `list=0` 就认为元数据没取到。
+- 字段都带 `category`，tab 由 `groupFormItemsByCategory` 按它分组；`category` 全为空时退化为扁平表单
+  （Sys/Core 就只有 1 组，这是正常的，不是 bug）。
+## G27 ★★★ 设置中心能显示却存不上：保存方法不是 POST（本版 PUT），且载荷必须整对象
+
+**症状**：G26 修好后表单字段正常渲染，但点「保存」只弹 `保存失败：Request failed with status code 404`；
+Network 里 `POST /api/Admin/{Ctrl}` → **404 且响应体为空**。另一变体：换对方法后提示「配置已保存」，
+但过一会儿发现**别处的设置全丢了**（某些字段变成 null）。
+
+**根因（两条，必须一起修）**
+
+1. **方法漂移**：`ConfigView` 的 `saveMethod` 默认 `'POST'`，而本版（Cube 6.17）配置单对象只认 `PUT`。
+   实测 `POST /api/Admin/Sys` → 404；`PUT /api/Admin/Sys` → 200 回存整对象。
+   ⚠️ 空响应体的 404 极易被误读成「路由没配对/没权限」——其实是方法不匹配。
+2. **载荷不完整 → 静默清空**：`ConfigController<T>.Update` 是 `current.Copy(value, ignoreNull: **false**)`，
+   第二参 false = **不忽略 null**。前端只回传表单里渲染的字段时，后端会把**没传到的字符串属性写成 null**。
+   真实场景：`Admin/XCode` 后端 25 键、表单只渲染 8 项 → 按表单字段提交，另外 17 键全变 null。
+   （后端侧同类事故见 `cube-webapi-backend` `references/troubleshooting.md` 的 `schoolDomain`/`operatorName` 变 null。）
+
+**修法**
+
+```ts
+// ① 默认 PUT
+saveMethod: 'PUT',
+// ② 方法候选回退：只在 404/405 换方法，业务错误照抛
+const methods = props.saveMethod === 'PUT' ? ['PUT', 'POST'] : ['POST', 'PUT'];
+for (const m of methods) {
+  try { await (m === 'PUT' ? putApi : postApi)(_saveUrl.value, payload); ok = true; break; }
+  catch (e) {
+    const st = e?.response?.status;
+    if (st !== 404 && st !== 405) throw e;   // 信封 code≠0 等业务错误不要重试
+  }
+}
+// ③ 整对象：以最近一次 GET 的原始对象为基底，再按大小写不敏感覆盖表单值
+function buildPayload() {
+  const base = { ...lastLoaded.value };            // load() 里存下的 obj
+  const origByLower = new Map(Object.keys(base).map((k) => [k.toLowerCase(), k]));
+  for (const [k, v] of Object.entries(model)) base[origByLower.get(k.toLowerCase()) ?? k] = v;
+  return base;                                     // 按后端原键名（Pascal）提交，避免双键歧义
+}
+```
+
+**验证（Playwright 实测，2026-12-12）**
+
+| 页面 | 表单项 | 后端键数 | 保存响应 | 回存后逐键差异 |
+|------|-------|---------|---------|--------------|
+| `Admin/Cube` | 15 | 112 | `PUT 200` | **零差异** |
+| `Admin/Sys` | 9 | 8 | `PUT 200` | 零差异 |
+| `Admin/Core` | 17 | 16 | `PUT 200` | 零差异 |
+| `Admin/XCode` | 8 | 25 | `PUT 200` | **零差异**（关键：17 个未渲染键未被清空） |
+| `Admin/Star` | 12 | 11 | `PUT 200` | 零差异 |
+
+四页均提示「配置已保存」。
+
+**排查提示**
+- 保存 404 先看**方法**再看路由：同一路径 `PUT` 200 / `POST` 404 就是这个问题，别去查 `[EntityAuthorize]`。
+- 判断「有没有被清空」不要看 PUT 响应体（它回显的是提交值），要**保存前后各 `GET` 一次全量对象逐键比对**。
+- 想只提交改动字段是**不可行**的：后端 `Copy(ignoreNull:false)` 决定了必须整对象回传。
+
