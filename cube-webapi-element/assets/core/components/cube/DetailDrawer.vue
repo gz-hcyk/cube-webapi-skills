@@ -23,45 +23,7 @@
           <h3 class="cube-detail__section-title">{{ g.category }}</h3>
           <el-descriptions :column="1" border size="small" class="cube-detail__desc">
             <el-descriptions-item v-for="f in g.fields" :key="f.name" :label="f.displayName || f.name">
-              <el-tag
-                v-if="isBool(f)"
-                :type="record[camel(f.name)] ? 'success' : 'info'"
-                effect="light"
-                size="small"
-                round
-              >
-                {{ record[camel(f.name)] ? $t('是') : $t('否') }}
-              </el-tag>
-
-              <span v-else-if="isMulti(f)" class="cube-cell__tags">
-                <el-tag
-                  v-for="(t, i) in multiLabels(f, record[camel(f.name)], lookups)"
-                  :key="i"
-                  size="small"
-                  effect="plain"
-                  round
-                >
-                  {{ t }}
-                </el-tag>
-                <span v-if="!multiLabels(f, record[camel(f.name)], lookups).length" class="cube-cell--muted">—</span>
-              </span>
-
-              <a
-                v-else-if="isUpload(f) && record[camel(f.name)]"
-                :href="serverUrl(record[camel(f.name)])"
-                target="_blank"
-                rel="noopener"
-              >
-                {{ record[camel(f.name)] }}
-              </a>
-
-              <div v-else-if="isLongText(f)" class="cube-detail__longtext">
-                {{ text(f, record[camel(f.name)]) || '—' }}
-              </div>
-
-              <span v-else :class="{ 'cube-cell--muted': isEmpty(f, record[camel(f.name)]) }">
-                {{ text(f, record[camel(f.name)]) || '—' }}
-              </span>
+              <DetailCellValue :cell="cellOf(f)" :f="f" />
 
               <div v-if="hint(f)" class="cube-detail__hint">{{ hint(f) }}</div>
             </el-descriptions-item>
@@ -81,20 +43,16 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { serverUrl } from '@/api/http';
+import DetailCellValue from './DetailCellValue.vue';
 import {
   camel,
   fieldHint,
   groupByCategory,
   isBooleanField,
-  isDateField,
-  isDayField,
-  isMultiValue,
-  isUnsetValue,
-  labelOf,
-  multiLabels,
   omitShadowAuditIds,
+  resolveCell,
   selectFormControl,
+  type CellView,
   type DataField,
   type LookupMap,
 } from '@/api/fieldRender';
@@ -181,30 +139,16 @@ watch(
   },
 );
 
-function isBool(f: DataField) {
-  return selectFormControl(f) === 'switch';
-}
-function isMulti(f: DataField) {
-  return isMultiValue(f);
-}
-function isLongText(f: DataField) {
-  const c = selectFormControl(f);
-  return c === 'textarea' || c === 'rich-text' || c === 'markdown' || c === 'json';
-}
-function isUpload(f: DataField) {
-  const c = selectFormControl(f);
-  return c === 'upload' || c === 'image' || c === 'file';
-}
-function isEmpty(_f: DataField, v: unknown) {
-  return isUnsetValue(v);
+/**
+ * 单元格视图：判定全部交给 `resolveCell()`（列表侧同源），本组件只负责渲染。
+ * 原实现在模板里写了一条 11 分支的 v-else-if 链，新增形态必然与列表漂移；
+ * 抽成 CellView 后形态只有一处定义。
+ */
+function cellOf(f: DataField): CellView {
+  return resolveCell(f, record.value?.[camel(f.name)], props.lookups);
 }
 function hint(f: DataField) {
   return fieldHint(f);
-}
-function text(f: DataField, v: unknown) {
-  if (isEmpty(f, v)) return '';
-  if (isDateField(f) || isDayField(f)) return String(v).replace('T', ' ').replace(/\.\d+$/, '');
-  return labelOf(f, v, props.lookups);
 }
 </script>
 
@@ -262,10 +206,6 @@ function text(f: DataField, v: unknown) {
   word-break: break-all;
 }
 
-.cube-detail__longtext {
-  white-space: pre-wrap;
-  line-height: 20px;
-}
 
 .cube-detail__hint {
   margin-top: 2px;

@@ -755,7 +755,315 @@ function idName(n: any): string {
   return 'id' in n ? 'id' : Object.keys(n).find((k) => k.toLowerCase() === 'id') ?? 'id';
 }
 
-// ---------- 列 / 表单项生成（统一使用选型函数）----------
+// ---------- 单元格视图模型（列表 / 详情共用单源，见 field-renderers.md §10）----------
+
+/**
+ * 单元格渲染类型。**列表页（buildColumns）与详情抽屉（DetailDrawer）共用这一套判定**，
+ * 避免出现「表单已用下拉、列表仍显示裸值」这种三端不一致。
+ *
+ * 为什么要有这一层：`labelOf` 只回答「这个值映射成什么文字」，回答不了
+ * 「这一格该用什么组件/什么形态」。于是列表只判 `isMapped` 就渲染，导致日期显示
+ * `2026-12-01 00:00:00`、空日期显示 `0001-01-01 00:00:00`、超长摘要整段铺开、
+ * 手机号不可点拨——这些都是「显示原始值」的具体形态。
+ */
+export type CellKind =
+  | 'empty' // 空值（含 XCode 的 0001-01-01 空日期）→ 「-」
+  | 'text' // 原样文本
+  | 'password' // itemType=password → 掩码
+  | 'image' // itemType=image/avatar → 缩略图
+  | 'color' // itemType=color → 色块 + 色值
+  | 'file' // itemType=file/attachment → 下载链接
+  | 'icon' // itemType=icon → 字体图标
+  | 'tags' // 多值（逗号分隔）→ 逐个映射后顿号拼接
+  | 'mapped' // 字典命中 → 回显名称
+  | 'dict-missing' // 有字典源但值未命中 → 原值 + 灰字提示（不静默显示裸值）
+  | 'bool' // 布尔 → 是/否
+  | 'date' // 纯日期 → yyyy-MM-dd
+  | 'datetime' // 日期时间 → yyyy-MM-dd HH:mm（00:00 省略时间）
+  | 'duration' // itemType=TimeSpan（秒）→ 「N天 HH:mm:ss」
+  | 'number' // 数值 → 按 scale 定小数位
+  | 'mail' // itemType=mail/email → mailto 链接
+  | 'tel' // itemType=mobile/phone/fax → tel 链接
+  | 'url' // itemType=url → 外链
+  | 'html' // itemType=html/richtext/markdown → 列表剥标签取纯文本
+  | 'link'; // 行级链接操作列（url 模板，非行值渲染）
+
+/** 单元格视图模型：一个字段 + 一个值 → 「怎么显示」的唯一答案 */
+export interface CellView {
+  kind: CellKind;
+  /** 单值显示文本（tags 时为顿号拼接的合并文本） */
+  text: string;
+  /** kind=tags 时逐项映射后的标签列表 */
+  list: string[];
+  /** 原值（image/color/file 需要原文，详情点击放大也用得上） */
+  raw: unknown;
+}
+
+/** 数值型 typeName 集合（用于判断是否按数字格式化，而非直接 String()） */
+const NUMERIC_TYPES = new Set([
+  'int16', 'int32', 'int64', 'int', 'long', 'short', 'byte', 'sbyte',
+  'uint16', 'uint32', 'uint64', 'uint', 'ulong', 'ushort',
+  'single', 'float', 'double', 'decimal',
+]);
+
+/**
+ * 富文本 → 纯文本（列表单元格用）。只剥标签、压空白，不试图解析 HTML 实体，
+ * 因为列表里放的是「看一眼知道大概」，详情页才渲染原始 HTML。
+ */
+export function stripHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * 日期格式化（列表/详情共用）。为什么不交给 TDesign：
+ * TDesign 的 `cell` 返回字符串时就是原样输出，`2026-12-01 00:00:00` 会连着时分秒一起显示。
+ *
+ * 规则：
+ *  - 空值 / XCode 基准日期（年 ≤ 1901）→ 空串（由调用方渲染为「-」）
+ *  - `withTime=false` → `yyyy-MM-dd`
+ *  - `withTime=true`  → `yyyy-MM-dd HH:mm`，**时分均为 00 时退化为纯日期**
+ *    （避免「本身就是日期」的列被加上无意义的 00:00）
+ *  - 无法解析的字符串原样返回（不吞掉后端可能给的本地化日期）
+ */
+export function formatDateValue(value: unknown, withTime = false): string {
+  if (value == null || value === '') return '';
+  if (isEmptyDateValue(value)) return '';
+
+  let d: Date | null = null;
+  if (value instanceof Date) {
+    d = value;
+  } else if (typeof value === 'number') {
+    d = new Date(value);
+  } else {
+    const s = String(value).trim();
+    if (/^\d{10}$/.test(s)) d = new Date(Number(s) * 1000);
+    else if (/^\d{13}$/.test(s)) d = new Date(Number(s));
+    else if (/^\d{4}[-/]\d{1,2}/.test(s)) d = new Date(s.replace(/\//g, '-').replace(' ', 'T'));
+  }
+  if (!d || Number.isNaN(d.getTime())) return String(value).trim();
+
+  const p = (n: number) => String(n).padStart(2, '0');
+  const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  if (!withTime) return day;
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return hm === '00:00' ? day : `${day} ${hm}`;
+}
+
+/**
+ * 时长格式化：Cube 的 `itemType=TimeSpan` 语义是**秒数**（见 ViewHelper.FormatValue 反编译），
+ * 直接显示 `7200` 完全无法阅读，这里转成 `2:00:00`；超过一天前缀天数。
+ */
+export function formatDuration(value: unknown): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value ?? '');
+  const neg = n < 0;
+  let sec = Math.abs(Math.round(n));
+  const day = Math.floor(sec / 86400);
+  sec -= day * 86400;
+  const h = Math.floor(sec / 3600);
+  sec -= h * 3600;
+  const m = Math.floor(sec / 60);
+  sec -= m * 60;
+  const p = (x: number) => String(x).padStart(2, '0');
+  const body = `${p(h)}:${p(m)}:${p(sec)}`;
+  return `${neg ? '-' : ''}${day ? `${day}天 ` : ''}${body}`;
+}
+
+/**
+ * 该字段**是否存在可用的选项源**（即「它应该能被映射成名称」）。
+ * 用于区分两种「值没变」：
+ *  - 没字典 ⇒ 本来就没有名称可显示（原值即真相）
+ *  - 有字典但值没命中 ⇒ **字典缺项**（脏数据或值集不全，需要被看见）
+ */
+export function hasOptionSource(
+  f: DataField,
+  lookups?: LookupMap,
+  lovOptions?: Record<string, { value: string | number; label: string }[]>,
+): boolean {
+  if (f.map && Object.keys(f.map).length) return true;
+  if (dictEntries(f.dataSource).length) return true;
+  if (isMapDictField(f)) return true;
+  if (f.lovCode) {
+    const code = String(f.lovCode).trim();
+    if (lovOptions && (lovOptions[code]?.length ?? 0) > 0) return true;
+  }
+  if (isEnumType(f) && lookups && lookupDict(lookups, f.typeName ?? '')) return true;
+  if (isForeignRef(f) && lookups && lookupDict(lookups, lookupBaseName(f))) return true;
+  return false;
+}
+
+/**
+ * 字段名语义兜底：**未声明 `itemType` 时**，按字段名推断「这一格该用什么形态」。
+ *
+ * 为什么必须有这一层：ATTS 的 `Model.xml` 一个 `itemType` 都没声明（实测 `grep -c itemType` = 0），
+ * 魔方 RCL 自带的实体也大多如此——`Mobile`/`Email` 只有 `DataType=String`。若只认 `itemType`，
+ * 手机号永远是不可点的纯文本、邮箱永远不能点开写邮件，「组件选择」在缺元数据时静默退化为原样输出。
+ * 这是**兜底而非覆盖**：`itemType` 一旦显式声明，一律以 `itemType` 为准（见 resolveCell 第 2 步）。
+ *
+ * 只推断**语义确定、误判无副作用**的几类（多/少一个 mailto 链接不影响数据理解）；
+ * 日期、数值、字典这些**已有类型/元数据权威依据**的，绝不靠字段名猜。
+ */
+function inferSemanticKind(name: string): 'mail' | 'tel' | 'url' | null {
+  const n = name.toLowerCase();
+  // 排除常见的「看起来像但语义不同」：mobileDevice / emailTemplate 之类后缀字段
+  if (/(device|template|config|setting|log|count|time|date)$/.test(n)) return null;
+  if (/(^|_)?(mobile|phone|tel|fax)(no|number)?$/.test(n)) return 'tel';
+  if (/(^|_)?(email|mail)(address)?$/.test(n)) return 'mail';
+  if (/(^|_)?(url|homepage|website|link)$/.test(n)) return 'url';
+  return null;
+}
+
+/**
+ * **字段 + 值 → 单元格视图模型**（列表与详情的唯一判定入口）。
+ *
+ * 判定顺序（自上而下，首个命中即采用）：
+ *  1. 空值（含空日期）→ `empty`
+ *  2. `itemType` 展示型特化：password / image / avatar / attachment / color / file / icon
+ *  3. 富文本 html / richtext / markdown → 剥标签
+ *  4. 多值（逗号分隔）→ 逐项映射成 tags
+ *  5. 字典 / 外键 / 枚举 → mapped；值未命中 → dict-missing
+ *  6. Boolean / 开关控件 → bool
+ *  7. DateTime / date / TimeSpan → 格式化
+ *  8. mail / mobile / url → 可点击
+ *  9. 数值 → 按 scale 定小数位
+ * 10. 兜底 text
+ */
+export function resolveCell(
+  f: DataField,
+  value: unknown,
+  lookups?: LookupMap,
+  lovOptions?: Record<string, { value: string | number; label: string }[]>,
+): CellView {
+  const base: CellView = { kind: 'text', text: '', list: [], raw: value };
+  const it = (f.itemType ?? '').toString().trim().toLowerCase();
+  const tn = ((f.typeName ?? f.type ?? '') as string).trim().toLowerCase();
+
+  // 1) 空值：统一「-」；XCode 的空 DateTime 是 0001-01-01，必须也算空
+  const dateLike = tn.includes('datetime') || tn === 'date' || it.startsWith('time');
+  if (value == null || value === '' || (dateLike && isEmptyDateValue(value))) {
+    return { ...base, kind: 'empty' };
+  }
+
+  const raw = String(value);
+
+  // 2) 展示型 itemType（与表单控件无关，纯回显形态）
+  if (it === 'password') return { ...base, kind: 'password', text: '••••••' };
+  if (it.startsWith('image') || it === 'avatar' || it === 'attachment') return { ...base, kind: 'image', text: raw };
+  if (it === 'color') return { ...base, kind: 'color', text: raw };
+  if (it.startsWith('file')) return { ...base, kind: 'file', text: raw };
+  if (it === 'icon') return { ...base, kind: 'icon', text: raw };
+
+  // 3) 富文本 / Markdown：列表只显示纯文本预览，详情才渲染原 HTML
+  if (it === 'html' || it === 'richtext' || it === 'markdown') {
+    return { ...base, kind: 'html', text: stripHtml(value) };
+  }
+
+  // 4) 多值（"1,3,5"）：逐项映射后「、」拼接；一项都没命中且本来有字典 → 标 dict-missing
+  if (isMultiValue(f)) {
+    const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length) {
+      const list = parts.map((x) => String(labelOf(f, x, lookups, lovOptions)));
+      return { ...base, kind: 'tags', list, text: list.join('、') };
+    }
+  }
+
+  // 5) 字典 / 外键：命中回显名称；有字典源却没命中，说明值集缺项，必须显性标记
+  const foreign = isForeignRef(f);
+  if (hasOptionSource(f, lookups, lovOptions) || foreign) {
+    const label = labelOf(f, value, lookups, lovOptions);
+    const mapped = label != null && String(label) !== raw;
+    return { ...base, kind: mapped ? 'mapped' : 'dict-missing', text: mapped ? String(label) : raw };
+  }
+
+  // 6) 布尔
+  if (tn === 'boolean' || tn === 'bool' || selectFormControl(f) === 'switch') {
+    const truthy = value === true || value === 1 || value === '1' || value === 'true';
+    const falsy = value === false || value === 0 || value === '0' || value === 'false';
+    if (truthy || falsy) return { ...base, kind: 'bool', text: truthy ? '是' : '否' };
+  }
+
+  // 7) 日期 / 时长
+  if (it.startsWith('timespan')) return { ...base, kind: 'duration', text: formatDuration(value) };
+  if (tn.includes('datetime')) return { ...base, kind: 'datetime', text: formatDateValue(value, true) };
+  if (tn === 'date') return { ...base, kind: 'date', text: formatDateValue(value, false) };
+
+  // 8) 联系方式 / 网址：渲染成可点击，避免用户手动复制
+  //    itemType 显式声明时以它为准；未声明时按字段名语义兜底（见 inferSemanticKind 说明）。
+  const semantic = it ? null : inferSemanticKind(String(f.name ?? ''));
+  if (it === 'mail' || it === 'email' || semantic === 'mail') return { ...base, kind: 'mail', text: raw };
+  if (it === 'mobile' || it === 'phone' || it === 'fax' || semantic === 'tel') return { ...base, kind: 'tel', text: raw };
+  if (it === 'url' || semantic === 'url') return { ...base, kind: 'url', text: raw };
+
+  // 9) 数值：按 scale 定小数位（12.5 + scale=2 → 12.50），其余去掉浮点尾巴
+  if (NUMERIC_TYPES.has(tn)) {
+    const n = Number(value);
+    if (Number.isFinite(n)) {
+      const scale = typeof f.scale === 'number' && f.scale > 0 ? f.scale : undefined;
+      return { ...base, kind: 'number', text: scale != null ? n.toFixed(scale) : String(n) };
+    }
+  }
+
+  return { ...base, text: raw };
+}
+
+/**
+ * 单元格视图模型 → TDesign 表格 cell 的 vnode。
+ *
+ * ⚠️ TDesign 1.20.x 的 `col.cell` 签名为 `(h, params)`：**第 1 参数是渲染函数 h**，
+ * 行数据在 `params.row` 里。切勿写成 `({ row }) => ...`（会把 h 当 params，row 恒为 undefined）。
+ */
+export function renderCellView(h: any, cv: CellView, f?: DataField): any {
+  switch (cv.kind) {
+    case 'empty':
+      return '-';
+    case 'image':
+      return h(Image, {
+        src: cv.text,
+        fit: 'cover',
+        style: { width: '48px', height: '48px', borderRadius: '4px', cursor: 'pointer', display: 'block' },
+        onClick: () => window.open(cv.text, '_blank'),
+      });
+    case 'color':
+      return h('div', { style: { display: 'inline-flex', alignItems: 'center' } }, [
+        h('span', {
+          style: {
+            display: 'inline-block',
+            width: '14px',
+            height: '14px',
+            borderRadius: '3px',
+            background: cv.text,
+            border: '1px solid var(--td-component-border)',
+            marginRight: '6px',
+          },
+        }),
+        h('span', { style: { color: 'var(--td-text-color-secondary)' } }, cv.text),
+      ]);
+    case 'file':
+      return h(Link, { href: cv.text, target: '_blank', hover: 'color', onClick: (e: any) => e.stopPropagation() }, () => '下载/查看');
+    case 'icon':
+      return h(Icon, { name: cv.text, style: { fontSize: '18px' } });
+    case 'mail':
+      return h(Link, { href: `mailto:${cv.text}`, hover: 'color', onClick: (e: any) => e.stopPropagation() }, () => cv.text);
+    case 'tel':
+      return h(Link, { href: `tel:${cv.text}`, hover: 'color', onClick: (e: any) => e.stopPropagation() }, () => cv.text);
+    case 'url':
+      return h(Link, { href: cv.text, target: '_blank', hover: 'color', onClick: (e: any) => e.stopPropagation() }, () => cv.text);
+    case 'dict-missing':
+      // 有字典源但没命中：以占位灰字显示原值 + tooltip 说明，让「值集缺项」可见而非静默
+      return h(
+        'span',
+        { style: { color: 'var(--td-text-color-placeholder)' }, title: `未匹配到字典项${f?.displayName ? `（${f.displayName}）` : ''}，请检查后端 dataSource 是否覆盖该值` },
+        cv.text,
+      );
+    default:
+      // text / mapped / bool / tags / date / datetime / duration / number / html / password
+      return cv.text;
+  }
+}
 
 /**
  * 由 list 字段生成 t-table 列定义。xxxID / 有 map / 有 dataSource 的列一律回显映射名称。
@@ -777,6 +1085,132 @@ function idName(n: any): string {
  * @param getLovOptions  可选；返回 LovController 枚举值集的 getter（响应式，如 `() => lovOptions.value`），
  *                    供 labelOf 在第 3 优先级回显枚举值集名称（lovCode=Enum.*）。
  */
+// ---------- 列 / 表单项生成（统一使用选型函数）----------
+
+/**
+ * 估算一列的**显示权重**（单位 px，仅用于按比例分配宽度，不是最终渲染宽度）。
+ *
+ * ── 为什么需要它（2026-12-12 实测）──────────────────────────────────────
+ * `table-layout: auto` 下想让列「自适应」，实际效果是**反向**的：auto 布局里
+ * `<td>` 的宽度由内容决定，而 `ellipsis: true` 渲染出的 `.t-text-ellipsis`
+ * 带 `white-space: nowrap`，使该单元格的 min-content 等于 max-content 等于
+ * **完整文本宽度**——`overflow: hidden` 永远不触发（容器没有确定宽度可供溢出），
+ * 列被撑到全表最长那条文本的宽度。字段一多，总宽必然超出容器 → 横向滚动。
+ *
+ * 所以「自适应」必须落到 `table-layout: fixed`：先给出宽度，浏览器才肯截断。
+ * 但全给固定 px 又不随窗口变化，故用「权重 → 纯百分比」折算（见 applyColumnWidths）。
+ * 注意不能用 `calc((100% - Npx) * r)`：该写法在 `<col>` 上会被浏览器忽略，实测见该函数注释。
+ *
+ * ── 权重从哪来 ────────────────────────────────────────────────────────
+ * 按「这类字段最窄要多少像素才不至于看不清」定基准，再用两个约束修正：
+ *   · `length` 上调（列表场景 length 语义是列宽上限，长文本列给宽些）；
+ *   · **表头文字宽度是硬下限**——表头折行比内容截断更难看。
+ */
+export function estimateColWidth(f: DataField): number {
+  const t = ((f.typeName ?? f.type ?? '') as string).trim().toLowerCase();
+  const item = (f.itemType ?? '').toString().trim().toLowerCase();
+  const title = String(f.displayName ?? f.name ?? '');
+
+  // 表头：中日韩字符按 14px/字，其余按 8px/字；再加 44px 给排序箭头与左右 padding
+  let titleW = 44;
+  for (const ch of title) {
+    titleW += /[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]/.test(ch) ? 14 : 8;
+  }
+
+  let w: number;
+  if (t.includes('datetime')) w = 172;
+  else if (t.includes('date')) w = 128;
+  else if (t === 'time' || t === 'timespan') w = 104;
+  else if (t === 'boolean' || t === 'bool') w = 84;
+  else if (item === 'image') w = 88;
+  else if (item === 'color') w = 112;
+  else if (item === 'icon') w = 80;
+  else if (item === 'file') w = 104;
+  // 映射类（外键/枚举/字典串）回显的是名称，通常比原始值长
+  else if (
+    isMappedField(f) ||
+    isForeignRef(f) ||
+    isEnumType(f) ||
+    !!f.map ||
+    !!f.dataSource ||
+    lovTypeOf(f) === 'list'
+  )
+    w = 128;
+  else if (t === 'string') w = 120;
+  else w = 104; // 数值与其他
+
+  if (t === 'string' && f.length && f.length > 0) {
+    w = Math.max(w, Math.min(f.length * 8 + 40, 360));
+  }
+  // 主键/业务编号（EmpId、StuNo）是定长短码，不必按表头或 length 放大
+  if (f.primaryKey) w = Math.min(w, 140);
+
+  return Math.max(w, titleW);
+}
+
+/**
+ * 把列上的权重 `_w` 折算成 `table-layout: fixed` 可用的宽度。
+ *
+ * ── 产出两族宽度（2026-12-12 实测结论）────────────────────────────────
+ *   · 流体列（带 `_w`、无 `width`）→ **纯百分比**：`(w / total * 100)%`
+ *   · 固定列（带数字 `width`，如操作列）→ **原样保留 px**
+ *
+ * 权重 `_w` 与固定列 `width` 是**同一量纲（px 当量）**，故 `total` = Σ权重 + Σ固定宽
+ * 就是「这张表的理想总宽」。浏览器在 `table-layout: fixed` 下按 total 与容器宽的关系分两种：
+ *   · 容器 < total（挤）：**固定列优先拿满**，百分比列等比压缩；
+ *   · 容器 > total（松）：百分比列按自身百分比精确放大，**剩余全部给固定列**。
+ * 两条分支合起来即「总宽恒等于容器宽，永不横向滚动」，且操作列任何宽度下都不低于其 px。
+ * 实测（Chromium 151，8 数据列 + 256px 操作列，total=1652）：
+ *   容器 768 → 数据列 512 + 操作列 256；1024 → 768+256；1320 → 1064+256；
+ *   1440 → 1161+279；1920 → 1548+372。五档均无横向滚动条。
+ *
+ * ── ⚠️ 为什么数据列不能写 `calc((100% - 256px) * r)` ────────────────────
+ * 该写法在 `<col>` 上**被浏览器直接忽略**（CSSOM 仍会把它化简成 `calc(9% - 23.2px)`，
+ * `CSS.supports` 也返回 true，极具迷惑性）。实测：8 个等权列都写它时每列 133px，
+ * 看着像生效（其实是 auto 布局把剩余宽均分）；换成 1:2:3:4 不等权立刻暴露——
+ * 声明 `calc(10% - 25.6px)` 的列实测只有 6px。对照 `width: 40%` 精确得到 400/1000 表宽。
+ * **纯百分比是 `<col>` 上唯一可靠的相对宽度写法。**
+ *
+ * ── 为什么用 CSS 百分比而不是 JS 测量 ────────────────────────────────
+ *   1. 无需 ResizeObserver / window.resize 监听，也就没有「测量 → 重算 → 重渲染 →
+ *      列定义引用变化 → 表格重建 → 列宽抖动」这条历史故障链（见列定义注释）；
+ *   2. 百分比相对 `<table>` 宽度，而本项目已强制 `table { width: 100% }`，
+ *      故 100% ≡ 容器宽，窗口缩放由浏览器自行重排。
+ *
+ * 流体列末位取余量、其余 6 位小数取整，故 **Σ流体百分比 + 固定宽/total 恒 = 100%**。
+ *
+ * @param cols  列定义数组。流体列带内部字段 `_w`；固定列带数字 `width`
+ */
+export function applyColumnWidths(cols: any[]): any[] {
+  const isFluid = (c: any) => typeof c._w === 'number' && typeof c.width !== 'number';
+  // 理想总宽：流体权重 + 固定像素宽（同一量纲，直接相加）
+  const total = cols.reduce(
+    (s, c) => s + (isFluid(c) ? (c._w as number) : typeof c.width === 'number' ? (c.width as number) : 0),
+    0,
+  );
+  const lastFluidIdx = cols.reduce((last, c, i) => (isFluid(c) ? i : last), -1);
+
+  // ★ 末列取余量而非各自四舍五入：逐列 toFixed 会把舍入误差累加。
+  //   余量按「流体列百分比应占的总额」补，即 100 * (total - 固定宽之和) / total。
+  const fixedSum = cols.reduce((s, c) => s + (!isFluid(c) && typeof c.width === 'number' ? (c.width as number) : 0), 0);
+  const fluidPctTotal = total > 0 ? ((total - fixedSum) / total) * 100 : 0;
+
+  let acc = 0;
+  return cols.map((c, i) => {
+    // `_w` 是内部字段，必须从最终列定义里剔除：TDesign 会把未知键带到 DOM 属性上
+    const { _w, ...rest } = c;
+    if (!isFluid(c) || !total) return rest;
+    let p: number;
+    if (i === lastFluidIdx) {
+      p = Number((fluidPctTotal - acc).toFixed(6)); // 余量兜底
+    } else {
+      p = Number((((_w as number) / total) * 100).toFixed(6));
+      acc += p;
+    }
+    return { ...rest, width: `${p.toFixed(6)}%` };
+  });
+}
+
 /** 主键是否为业务编号（字符串型）。数字型主键一律视为代理键，默认不进列表。 */
 export function isBusinessKey(f: DataField): boolean {
   if (!f.primaryKey) return false;
@@ -784,6 +1218,26 @@ export function isBusinessKey(f: DataField): boolean {
   return t === 'string';
 }
 
+/**
+ * 由 list 字段生成 t-table 列定义。xxxID / 有 map / 有 dataSource 的列一律回显映射名称。
+ *
+ * **列定义稳定性的关键设计**：
+ *  - 列定义（colKey/title/ellipsis/sortable/cell）**只由 schema 字段决定**，与字典/行数据解耦。
+ *    字典分批到达（schema → lookups → data）时，列定义数组引用**保持不变**，
+ *    因此 TDesign 表格不会反复重建列头/重分布列宽（这是此前“列宽不断刷新”的根因）。
+ *  - 单元格映射名称通过 `getLookups()` 在**渲染时**按需读取（getLookups 返回响应式字典，
+ *    字典到达后表格自动重渲对应单元格），只刷新单元格内容、不重建列。
+ *  - 宽度不在本函数折算：只产出内部权重 `_w`，由调用方（ListPage）交给
+ *    `applyColumnWidths()` 折成**纯百分比**宽度。**必须配合 `table-layout: fixed`**，
+ *    否则百分比宽度会被 auto 布局的内容宽度覆盖，`ellipsis` 也不会截断（见 estimateColWidth 注释）。
+ *
+ * @param fields   list 字段集合（来自 GetPage.schema.list）
+ * @param getLookups  可选；返回当前外键/枚举字典的 getter（应为响应式读取，如 `() => columnLookups.value`）。
+ *                    传值而非闭包捕获构建时的字典，列定义引用才不随字典分批到达而反复变化。
+ * @param showKey  可选；为 true 时保留主键列（GetPage.setting.enableKey=true 显示编号列），默认隐藏。
+ * @param getLovOptions  可选；返回 LovController 枚举值集的 getter（响应式，如 `() => lovOptions.value`），
+ *                    供 labelOf 在第 3 优先级回显枚举值集名称（lovCode=Enum.*）。
+ */
 export function buildColumns(
   fields: DataField[],
   getLookups?: () => LookupMap | undefined,
@@ -801,118 +1255,71 @@ export function buildColumns(
       // 链接操作列：typeName 为空/null 且 url 非空（如 Link/Token/Log/OAuthLog:
       // url="/Admin/UserConnect?userId={ID}"）——渲染为行级链接，{ID} 替换为主键。
       const isLink = !((f.typeName ?? f.type ?? '').toString().trim()) && !!f.url;
-      const isLovList = lovTypeOf(f) === 'list';
-      // 映射字段（mapField 非空）/ 外键 / 枚举 / 有 map / 有 dataSource / Boolean → 显示映射名称或「是否」
-      const isMapped = isMappedField(f) || isForeignRef(f) || isEnumType(f) || !!f.map || !!f.dataSource || isLovList;
-      const isBool = ['boolean', 'bool'].includes(((f.typeName ?? f.type ?? '') as string).toLowerCase());
-      const itemType = (f.itemType ?? '').toString().trim().toLowerCase();
-      const isImage = itemType === 'image';
-      const isColor = itemType === 'color';
-      const isFile = itemType === 'file';
-      const isIcon = itemType === 'icon';
       // 列对齐：GetPage.textAlign 0=左 1=中 2=右（TDesign col.align 取值 left/center/right）
       const ALIGN_NAMES = ['left', 'center', 'right'] as const;
       const align: any = [0, 1, 2].includes(f.textAlign as number)
         ? ALIGN_NAMES[f.textAlign as number]
         : undefined;
-      // 列最大宽度：优先 `maxWidth` 属性；为 0 时兜底用 `length`——**列表场景 length 语义是列宽最大值**
-      // （区别于表单场景 length=输入 maxlength，buildFormItems 里另用）。0/空 → 不限宽（自适应）。
-      const colMaxWidth = f.maxWidth && f.maxWidth > 0 ? f.maxWidth : f.length && f.length > 0 ? f.length : undefined;
+      // 列宽权重：供 `applyColumnWidths` 按比例折成百分比（见该函数注释）。
+      // ★ 曾经这里写的是 `maxWidth: colMaxWidth`，但那**从未生效**——已核实 TDesign 1.20.2
+      //   全量 `es/table/`：`maxWidth` 唯一的读取点是 `useColumnResize.mjs:129` 的
+      //   `col.resize.maxWidth`（拖拽调宽的范围上限），`base-table.mjs` 的 `renderColGroup()`
+      //   只输出 `width` 与 `minWidth`，`col.maxWidth` 没有任何读取点。
+      //   保留为死代码会让人以为「已经限宽了」，故改为内部权重字段 `_w`。
       return {
         colKey: key,
         title: f.displayName,
         align,
-        maxWidth: colMaxWidth,
-        // 不固定数据列宽：交由 TDesign 表格自适应内容宽度（配合 t-table 的 table-layout:auto）。
-        // 列定义引用稳定（只依赖 schema），columnLookups 分批到达时仅更新单元格、不重分布列宽。
+        // 表头悬停显示全称：窄容器下表头会被截断（见 ListPage 的 th 截断样式），
+        // 截断后必须能看全称，否则「基本工资」显示成「基本…」就丢了信息。
+        // TDesign 表头 th 的属性来源是 `col.attrs`（thead.mjs：mergeProps({...}, attrs, ...)），
+        // 不是 `ellipsisTitle`——后者虽原生带 tooltip，但换 320ms 后才出现，且表头无需那么多结构。
+        attrs: f.displayName ? { title: String(f.displayName) } : undefined,
+        // 权重（px 当量）由 ListPage 交给 applyColumnWidths 折算成百分比，此处不直接产出 width
+        _w: estimateColWidth(f),
         ellipsis: true,
         sortable: f.sortable ? true : undefined,
-        // 列表一律显示映射名称（map/dataSource/lookup/枚举/是否），不显示原始 ID。
-        // 注意：TDesign 1.20.x 的 col.cell 签名为 (h, params) —— 第 1 参数是渲染函数 h，
+        // ★ 单元格形态单源：不在这里写分支链，一律交给 resolveCell + renderCellView。
+        // 为什么：分支链一旦写在 buildColumns 里，详情抽屉就得再写一遍，两处必然漂移。
+        // 上一版就是「只判 isMapped 就渲染」，于是日期带时分秒、空日期显 0001-01-01、
+        // 超长摘要整段铺开、手机号不可点——这些都是「显示原始值」的具体形态。
+        //
+        // ⚠️ TDesign 1.20.x 的 col.cell 签名为 (h, params)：第 1 参数是渲染函数 h，
         // row 在 params.row 里，切勿写成 ({ row }) => ...（会把 h 当 params，row 恒为 undefined）。
         // 字典在渲染时经 getLookups() 取最新值（响应式），字典随后到达也能正确回显名称。
-        cell:
-          isImage
-            ? (_h: any, params: any) => {
-                const v = params?.row?.[key];
-                if (v == null || v === '') return '-';
-                // 图像字段：缩略图展示，点击新窗口打开大图
-                return _h(
-                  Image,
-                  {
-                    src: String(v),
-                    fit: 'cover',
-                    style: { width: '48px', height: '48px', borderRadius: '4px', cursor: 'pointer', display: 'block' },
-                    onClick: () => window.open(String(v), '_blank'),
-                  },
-                );
-              }
-            : isColor
-              ? (_h: any, params: any) => {
-                  const v = params?.row?.[key];
-                  if (v == null || v === '') return '-';
-                  return _h('div', { style: { display: 'inline-flex', alignItems: 'center' } }, [
-                    _h('span', {
-                      style: {
-                        display: 'inline-block',
-                        width: '14px',
-                        height: '14px',
-                        borderRadius: '3px',
-                        background: String(v),
-                        border: '1px solid var(--td-component-border)',
-                        marginRight: '6px',
-                      },
-                    }),
-                    _h('span', { style: { color: 'var(--td-text-color-secondary)' } }, String(v)),
-                  ]);
-                }
-                : isFile
-                ? (_h: any, params: any) => {
-                    const v = params?.row?.[key];
-                    if (v == null || v === '') return '-';
-                    return _h(
-                      Link,
-                      { href: String(v), target: '_blank', hover: 'color', onClick: (e: any) => e.stopPropagation() },
-                      () => '下载/查看',
-                    );
-                  }
-                : isIcon
-                  ? (_h: any, params: any) => {
-                      const v = params?.row?.[key];
-                      if (v == null || v === '') return '-';
-                      // 图标字段：用 TDesign 字体图标 <Icon name> 回显（name 为 kebab 图标名）
-                      return _h(Icon, { name: String(v), style: { fontSize: '18px' } });
-                    }
-                  : isLink
-                  ? (_h: any, params: any) => {
-                  // 链接操作列：url 模板中 {ID} 占位符替换为当前行主键（兼容行键大小写），新窗口打开
-                  const row = params?.row;
-                  const idKey = row ? Object.keys(row).find((k) => k.toLowerCase() === 'id') : undefined;
-                  const id = idKey ? String(row[idKey] ?? '') : '';
-                  const href = String(f.url || '').replaceAll('{ID}', encodeURIComponent(id)).replaceAll('{Id}', encodeURIComponent(id));
-                  return _h(
-                    Link,
-                    {
-                      title: f.title ?? f.headerTitle ?? f.description ?? undefined,
-                      onClick: () => window.open(href, '_blank'),
-                    },
-                    () => f.displayName,
-                  );
-                }
-              : isMapped || isBool
-                ? (_h: any, params: any) =>
-                  labelOf(
-                    f,
-                    params?.row?.[key],
-                    getLookups ? getLookups() : undefined,
-                    getLovOptions ? getLovOptions() : undefined,
-                  )
-                : undefined,
+        cell: isLink
+          ? (_h: any, params: any) => {
+              // 链接操作列：url 模板中 {ID} 占位符替换为当前行主键（兼容行键大小写），新窗口打开
+              const row = params?.row;
+              const idKey = row ? Object.keys(row).find((k) => k.toLowerCase() === 'id') : undefined;
+              const id = idKey ? String(row[idKey] ?? '') : '';
+              const href = String(f.url || '').replaceAll('{ID}', encodeURIComponent(id)).replaceAll('{Id}', encodeURIComponent(id));
+              return _h(
+                Link,
+                {
+                  title: f.title ?? f.headerTitle ?? f.description ?? undefined,
+                  onClick: () => window.open(href, '_blank'),
+                },
+                () => f.displayName,
+              );
+            }
+          : (_h: any, params: any) =>
+              // ★ 列表与详情共用同一判定：形态（日期/数值/链接/未命中字典）全部由 resolveCell 给出，
+              // 这里只负责把 CellView 渲染成 vnode。新增字段类型时只需改 resolveCell，两端同时生效。
+              renderCellView(
+                _h,
+                resolveCell(
+                  f,
+                  params?.row?.[key],
+                  getLookups ? getLookups() : undefined,
+                  getLovOptions ? getLovOptions() : undefined,
+                ),
+                f,
+              ),
       };
     });
 }
 
-/** 由 form 字段生成表单项定义（供 FormDialog 渲染） */
 /**
  * 表单字段提交/回填/校验的统一键名（关键契约）：
  * **映射字段（mapField 非空）用原始字段名**（RoleName→roleID、DepartmentName→departmentID、
@@ -925,6 +1332,7 @@ export function formItemName(f: DataField): string {
   return mappedSrc ? camel(mappedSrc) : camel(f.name);
 }
 
+/** 由 form 字段生成表单项定义（供 FormDialog 渲染） */
 export function buildFormItems(
   fields: DataField[],
   lookups?: LookupMap,

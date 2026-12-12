@@ -16,11 +16,12 @@ description: "为 NewLife.Cube 魔方 WebApi 后端生成 Vue 3 + Vite + Element
 | 需要 | 去读 |
 |---|---|
 | 字段 → 控件全规则、映射/多值/树形/上传的坑 | `references/field-renderers.md` |
+| **列表/详情的「该用什么形态」（CellView / resolveCell / dict-missing）** | field-renderers **§8** + metadata-contract **§5.5/§5.6** + troubleshooting **G26** |
 | 响应信封、路由前缀、GetPage/DataField 契约 | `references/metadata-contract.md` |
 | 颜色/字体/间距/组件规格/暗色/无障碍 | `references/design-tokens.md` |
 | 三种落地方式、薄页面、父子表、扩控件 | `references/page-composition.md` |
 | 角色授权表格（Role `permission` 四列授权、0 掩码约束） | `references/permission-editor-integration.md` |
-| 症状 → 根因 → 修法（25 组） | `references/troubleshooting.md` |
+| 症状 → 根因 → 修法（26 组） | `references/troubleshooting.md` |
 | **皮肤能力基线（60 条 P0/P1/P2/CFG 覆盖矩阵 + 缺口）** | `references/capability-baseline.md` |
 | 可拷贝代码 | `assets/core/**`（映射见 `assets/README.md`） |
 | 工程闸门 | `scripts/check-project.mjs` |
@@ -110,6 +111,29 @@ GET /api/{area}/{controller}/GetPage
 漏掉这条的典型现象：用户看到一屏 `3`、`7`、`12`，根本不知道是哪条数据。
 
 **违反判定**：列表出现裸外键 ID / 表单里 `xxxID` 是文本框 → 不合格。
+
+### E2-C 列表与详情必须走同一个形态判定（2026-12 新增）
+
+`labelOf` 只回答**「值映射成什么文字」**，回答不了**「这一格该用什么形态」**。后者是独立一层：
+
+```ts
+export function resolveCell(f: DataField, value: unknown, lookups?: LookupMap): CellView
+// CellView = { kind, text, list, raw }；kind 19 类（empty/text/image/tel/mail/url/mapped/dict-missing/bool/date/…）
+```
+
+**唯一入口，两个消费方都只调它**：`ListPage.cellOf(f, row[prop])` → `<DetailCellValue :cell :f />`；
+`DetailDrawer.cellOf(f)` → `<DetailCellValue :cell :f />`。
+
+| 反例（全部实测踩过） | 正解 |
+|---|---|
+| 列表 `String(row[key])` → 日期显示 `1985-03-12 00:00:00` | `kind='date'` → `1985-03-12`（时分均 `00` 退化纯日期） |
+| 空日期显示 `0001-01-01` | 判空阈值 `getFullYear() <= 1901`，不止 `0001-01-01` 前缀 |
+| 外键字典没命中 → 裸 `0` | `kind='dict-missing'`（灰字虚线 + tooltip），**不许退回 `text`** |
+| 手机号是不可点纯文本 | `kind='tel'` → `tel:` 链接；`itemType` 空时按字段名兜底 |
+| 详情模板里长出一份独立 `v-if` 分支链 | 只准有 `<DetailCellValue>` 一行 |
+
+**违反判定**：`ListPage`/`DetailDrawer` 里出现 `labelOf(...)` 或 `String(value)` 的直接渲染 → 不合格。
+细节见 `field-renderers.md §8`，事故复盘见 `troubleshooting.md G26`。
 
 ---
 
@@ -270,6 +294,7 @@ src/
 │   ├── ListPage.vue          # 列表骨架（唯一）
 │   ├── FormDialog.vue        # 新增/编辑弹窗
 │   ├── DetailDrawer.vue      # 详情抽屉
+│   ├── DetailCellValue.vue   # 单元格渲染器（列表/详情共用，唯一）
 │   ├── FieldControl.vue      # 单控件渲染器（搜索栏与表单共用）
 │   ├── MenuItems.vue         # 递归菜单
 │   ├── AuthShell.vue         # 认证页外壳
@@ -397,9 +422,9 @@ await auth.logout()                    // 清令牌 + 清租户 + 清菜单缓�
 
 ```
 ① GetPage 取 schema        useEntityResource.loadSchema()
-② 列表  buildColumns(list) → el-table + labelOf 回显
+② 列表  buildColumns(list) → el-table + DetailCellValue(resolveCell) 回显
    表单  buildFormItems(addForm|editForm) → FieldControl + buildFormRules
-   详情  groupByCategory(detail) → el-descriptions
+   详情  groupByCategory(detail) → el-descriptions + DetailCellValue(resolveCell)
 ③ 新增实体 = 后端菜单出现 → /:area/:controller 直接命中 → 完成
 ```
 
@@ -416,6 +441,10 @@ await auth.logout()                    // 清令牌 + 清租户 + 清菜单缓�
 - `mapField` 非空 ⇒ **必须下拉**，哪怕它是"名称"字段（`RoleName`）。
 - 多选控件 `v-model` **必须是数组**，`null` 会让 Element Plus 直接抛 `Symbol.iterator` 错误。
 - 日期字段必须给 `value-format`，否则提交的是 `Date` 对象，后端解析失败。
+
+**★ 列表 / 详情不是表单，不能只判 `isMapped`。** 表单问「用哪个控件」，列表详情问「这一格长什么样」，
+后者的唯一判定函数是 `resolveCell(f, value, lookups)`（见 `field-renderers.md §8`）。
+任何绕过它直接 `row[key]` 的写法，都会让日期露出 `00:00:00`、空日期露出 `0001-01-01`、外键露出裸 `0`。
 
 ### 5.5 树形
 
@@ -551,7 +580,7 @@ build: {
 1. 菜单空 → 端点漏 `/api`，或没发 `Authorization: Bearer`；
 2. 列表空且无报错 → dev proxy 漏规则，请求落到 SPA 兜底返回 HTML；
 3. 编辑/删除 405 → `PUT`/`DELETE` 把 id 写进了 path；
-4. 列表显示原始 ID → 没走 `labelOf`；
+4. 列表显示原始 ID / 显示 `1985-03-12 00:00:00` → 没走 `resolveCell`（`labelOf` 只映射文字、不判形态）；
 5. 树形塌平铺 → 只查了 `list` 组 / 没 `buildTree` / 分页截断；
 6. 多选崩溃 → 值是 `null` 不是 `[]`；
 7. 分类/名称没有必填星号 → `GetPage` 对非空字段省略 `nullable`，不要等 `nullable: false`；
@@ -560,6 +589,7 @@ build: {
 10. 搜索里的分类下拉是「无数据」、表单里却有选项 → 搜索栏 `buildFormItems` 没传 `lookups`；
 11. 面包屑停在父菜单、当前项不高亮 → `/Ledger` 前缀命中了 `/Ledger/Equipment`，要取最长路径；
 12. 暗色下选中菜单是一块近白 → `setting.apply()` 把浅色 light-9 写进了 inline，盖掉 `theme-dark.css`；
-13. 没填的日期显示 `0001-01-01` → 这是未赋值，按空值显示「—」。
+13. 没填的日期显示 `0001-01-01`（或 `1899-12-30`）→ 这是未赋值，判空阈值要 `year <= 1901`，显示「—」；
+14. 字典没命中的格子显示裸码值 `01`、`9` → 应渲染 `dict-missing`（灰字虚线 + tooltip），**退回纯文本会让值集缺项永远隐形**。
 
 逐条修法见 `references/troubleshooting.md`。

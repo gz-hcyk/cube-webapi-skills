@@ -15,6 +15,7 @@ description: "为 NewLife.Cube 魔方 WebApi 后端生成 TDesign Vue Next 前�
 | 需要 | 去读 |
 |---|---|
 | 字段→控件全规则、选型优先级、校验规则 | `references/field-renderers.md` |
+| **列表/详情的「该用什么形态」（CellView / `resolveCell` / `dict-missing`）** | `references/field-renderers.md` **§10** + metadata-contract **§4.5/§4.6** + troubleshooting **G31** |
 | 排障（异常症状 → 根因 → 修复） | `references/troubleshooting.md`（9 组目录先定位症状组） |
 | 框架 AI 助手浮窗（SSE 对话 / 打字机 / `run_js` 浏览器工具） | `references/ai-assistant.md` + troubleshooting **G24** |
 | 登录/令牌/请求层契约 | `references/metadata-contract.md` + troubleshooting G1/G7 |
@@ -520,7 +521,7 @@ stylelint.config.js   package-lock.json          ← 工具链配置文件；缺
 > - 推论：凡遇「列表空白但 `GetPage` 有返回」「把 `data.list` 当行数统计」类症状，先回本表核对端点。
 
 - `useEntityResource.ts`：封装 `GetPage`(schema)/`Index`(数据)/CRUD；`normalizeRows` 行键归一到 camelCase；`getById` 候选链 `/Detail?id=`→`/Get?id=`→`?id=`→`/{id}`（**单条接口 id 在 query**）；`update` 走 `PUT /{base}`（主键在 body）、`remove` 走 `DELETE /{base}?id=xxx`（id 在 query，**不放 URL path** → 405）；`isTree`；`loadAll`（树形取全量）。
-- `fieldRender.ts`：`controlOf`/`selectFormControl`/`selectListComponent`（选型）、`isMappedField`/`isMapDictField`/`parseMapSource`（mapField 双语义）、`dictEntries`/`toOptions`/`RESERVED_PARAMS`（字典双形态/保留字）、`labelOf`/`resolveOptions`（回显/选项）、`isTreeSchema`/`buildTree`、`buildColumns`（**只由 fields 生成，字典经 `getLookups()` 渲染时读取** → 列引用稳定）、`buildFormItems`/`buildFormRules`/`groupFormItemsByCategory`、`serializeRangeValue`/`deserializeMultiValue` 等。
+- `fieldRender.ts`：`controlOf`/`selectFormControl`/`selectListComponent`（选型）、`isMappedField`/`isMapDictField`/`parseMapSource`（mapField 双语义）、`dictEntries`/`toOptions`/`RESERVED_PARAMS`（字典双形态/保留字）、`labelOf`/`resolveOptions`（**值→文字**）、**`resolveCell`/`renderCellView`/`hasOptionSource`**（**形态判定**，返回 `CellView`；列表与详情唯一入口）、`isEmptyDateValue`/`formatDateValue`/`formatDuration`/`inferSemanticKind`（单元格格式化与字段名兜底）、`isTreeSchema`/`buildTree`、`buildColumns`（**只由 fields 生成，字典经 `getLookups()` 渲染时读取** → 列引用稳定；`cell` 一律 `renderCellView(h, resolveCell(...))`）、`buildFormItems`/`buildFormRules`/`groupFormItemsByCategory`、`serializeRangeValue`/`deserializeMultiValue` 等。
 - `useLookups.ts`：约定式外键字典（`xxxID` → 同 area 同名控制器 Index；404 自动回退 `Cube` area；`LOOKUP_ALIASES` 修名实不符，`{category:'Blog/ProductCategory'}`）；排除审计字段 `createUserID/updateUserID`。**字典串字段（`isMapDictField`）必须在 `lovCode` 判定之前排除**——否则会拿 `1=是,0=否` 当控制器名去探测（G28）。
 
 > ### ★ 主键名是元数据，不是常量（2026-12-12 实测，`b5f7d45`）
@@ -540,7 +541,8 @@ stylelint.config.js   package-lock.json          ← 工具链配置文件；缺
 |---|---|
 | `ListPage.vue`（组合根，**自包含**） | 编排搜索栏 + 工具条 + 统计行 + 表格（`t-table`/树形 `t-enhanced-table`）+ FormDialog/DetailDrawer，持有业务状态 |
 | `FormDialog.vue` | 新增/编辑弹窗：`addForm`/`editForm` 驱动，映射下拉、`fieldErrors` 回显、rules 校验、按 `category` 分 tab |
-| `DetailDrawer.vue` | 详情抽屉：遍历原始 `DataField[]`，`xxxID`/`ParentID` 经 `labelOf` 回显名称（非原始 ID） |
+| `DetailDrawer.vue` | 详情抽屉：遍历原始 `DataField[]`，**逐行 `cellOf()` 只调 `resolveCell()`** 得 `CellView`，渲染交给 `DetailCellValue.vue`（分支链不得写在抽屉模板里，会重复两遍） |
+| `DetailCellValue.vue` | 单元格视图渲染器：按 `CellView.kind` 出 `Image`/`Link`/色块/`dict-missing` 灰字虚线/tags…，**样式随组件**（scoped 隔离，别留在父组件） |
 | `MenuSidebar.vue` | 侧栏菜单（垂直/顶部双形态、**同层互斥展开 `:expand-mutex="true"`（M5，勿写 `accordion`）**、图标透传），数据源为 `GetMenuTree` |
 | `SettingPanel.vue` | 个性化配置抽屉（主题模式/品牌主色/布局/尺寸）= **暗黑模式的 UI 唯一入口**，随 `BasicLayout` 挂载 |
 | `ConfigView.vue` / `DbView.vue` | 非实体控制器专属页（见 §4.17 / §4.18） |
@@ -697,6 +699,37 @@ stylelint.config.js   package-lock.json          ← 工具链配置文件；缺
 > 1. `GET /api/{area}/{ctrl}/Meta` 的 `list`/`form`/`add`/`detail` 四段都出现 `dataSource`，且**没有任何字段的 `mapField` 含 `=` 或 `,`**；
 > 2. `GET /api/{area}/{ctrl}` 的行**键数与列数一致，无任何含 `=` 的假键**；
 > 3. 前端列表单元格显示中文、编辑表单下拉回填中文，控制台**无** `/api/{区域}/1=男,2=女` 这类 404。
+
+> ### ★ 4.8.1.2 值集只解决「读成中文」，不解决「这一格长什么样」（2026-12-12 ATTS 实测，铁律）
+>
+> `dataSource` / `lookups` 到位后，列表与详情仍会大面积露出原始值。**根因是判定维度错位**：只问了「有没有字典」，没问「这一格是什么品类」。
+>
+> | 现象 | 只判 `isMapped` 的结果 | 正确形态 |
+> |---|---|---|
+> | `birthDate` | `1985-03-12 00:00:00` | `date` → `1985-03-12` |
+> | `leaveDate` | `0001-01-01 00:00:00` | `empty` |
+> | `idCardHash`（SHA-256） | 64 位铺开挤掉整列 | `password`/截断 + tooltip |
+> | `departmentId=0` | `0` | `mapped` 或 `dict-missing` |
+> | `mobile` | 不可点纯文本 | `tel` → 可点拨号 |
+> | `IdCardType='01'` 而字典只有 `1` | 静默显示 `01` | **`dict-missing`（灰字虚线 + tooltip）** |
+>
+> **硬规则：列表与详情必须共用唯一判定函数 `resolveCell()`，不得各写一份。**
+>
+> ```ts
+> // 列表（buildColumns）
+> cell: (_h, params) => renderCellView(_h, resolveCell(f, params?.row?.[key], getLookups?.(), getLovOptions?.()), f)
+> // 详情（DetailDrawer.cellOf）—— 调用同一个函数
+> cell: resolveCell(f, data.value?.[camel(f.name)], props.lookups, props.lovOptions)
+> ```
+>
+> `resolveCell` 返回 **`CellView{ kind, text, list, raw }`**（19 类 kind），10 步判定见 `references/field-renderers.md` **§10**；`ViewHelper.FormatValue` 与 `itemType` 白名单见 `references/metadata-contract.md` **§4.5 / §4.6**；事故复盘见 troubleshooting **G31**。
+>
+> **三条不可让步的实现约束：**
+> 1. **`dict-missing` 不许退回 `text`。**「有值集但没命中」= 脏数据/值集不全，必须显式暴露（ATTS 人员列表一次性暴露 8 处缺项）；退回 `text` 等于永久捂住。
+> 2. **日期判空阈值 `year <= 1901`**，不能写 `=== '0001-01-01'`（历史库还有 `1899-12-30` / `1900-01-01`）；`withTime && 时分均 00` 退化为纯日期。
+> 3. **详情分支链必须抽子组件**（`DetailCellValue.vue`）。原实现把 11 条 `v-else-if` 写两遍，新增 kind 漏改一处就出现「同一份数据在抽屉里两种样子」；抽组件时**样式要一起搬**，否则 scoped 隔离 + `check-ui-classes` 直接判悬空类 FAIL。
+>
+> **字段名语义兜底有边界**：`Model.xml` 常见零 `itemType`（ATTS `grep -c itemType` = **0**），可以按字段名兜 `tel`/`mail`/`url` **三类**（带后缀黑名单 `device|template|config|setting|log|count|time|date`），但**日期、数值、字典绝不靠字段名猜**。
 
 ### 4.8.2 实战坑：HMR 陈旧 + headless 验收
 
@@ -1172,10 +1205,14 @@ MVC ↔ 前端对应：`List.cshtml`→`ListPage`；`_List_Navbar/_Search/_Toolb
 | `mapField` 字典源（`[Map]` 串，**仅旧变体**） | 映射名称 | `t-select` | 权威源在 `mapField` 不在 `field.map`；**枚举新版走 `lovCode`**（§4.20 / §4.21） |
 | `mapField`=真实字段名（虚拟映射列） | 映射名称 | `t-select`/`tree-select` | 提交键用 `mapField` |
 | `xxxID`（非主键、无字典） | 映射名称 | `t-select` | `lookups` 兜底 |
-| `Boolean` | ✓/✗ 标签 | `t-switch` | |
-| `DateTime` | 文本 | `t-date-picker`(带时间) | |
-| 数字 | 文本 | `t-input-number` | Int64 以字符串 |
+| `Boolean` | ✓/✗ 标签 | `t-switch` | `CellView.kind='bool'` |
+| `DateTime` | 文本 | `t-date-picker`(带时间) | ★ 列表/详情走 `kind='date'\|'datetime'`，**判空阈值 `year<=1901`**（§10.4） |
+| 数字 | 文本 | `t-input-number` | Int64 以字符串；`kind='number'` 按 `f.scale` |
+| `TimeSpan*` | 时长 | — | ★ 值语义是**秒**（非毫秒）；按 `description` 切单位（metadata-contract §4.5） |
 | `String`(len>200)/其它 | 文本(截断) | `t-textarea`/`t-input` | |
+| 无 `itemType` 的手机/邮箱/网址 | 可点链接 | `t-input` | ★ 字段名兜底**仅这三类**，见 §4.8.1.2 |
+
+> ★ **「列表回显」列不等于「显示原值」**：上表每一格的渲染形态统一由 `resolveCell()` 决定并返回 `CellView`，列表与详情共用（§4.8.1.2 / field-renderers §10）。**任何绕过 `resolveCell` 直接 `row[key]` 的写法都是缺陷**——那正是「日期带 `00:00:00`、空日期显 `0001-01-01`、摘要铺满整列」的来源。
 
 > **DTO 边界（已核实源码）**：`GetPage` 返回 `DataField`（`NewLife.Cube/ViewModels/DataField.cs`），仅含 `Name/DisplayName/.../TypeName/ItemType/Length/Nullable/PrimaryKey/ReadOnly/Visible/Required/MapField/LovCode/Category/...`。文档中的 `Width/Align/Format/Placeholder/Min/Max/DefaultValue` **未实现为可序列化字段**，前端不要读；列宽/对齐由前端按 TypeName/ItemType 决策。
 
@@ -1188,11 +1225,12 @@ MVC ↔ 前端对应：`List.cshtml`→`ListPage`；`_List_Navbar/_Search/_Toolb
 
 ## 六、常见陷阱（高频精选 + 全量排障入口）
 
-> **全量 96+ 条陷阱（含症状→根因→修复→assets 指针）已外移至 `references/troubleshooting.md`，按 9 组分类**：G1 后端契约/权限 / G2 请求层与代理 / G3 字段映射选型 / G4 列表表格渲染 / G5 树形 / G6 表单校验控件 / G7 登录会话外壳 / G8 前端工程 / G9 Lov+CDP 验收。**异常先查该文件**（组目录定位 → 读条目），**另有 G10~G30 为后续实测追加的独立条目**（配置体系 / 生成器行为 / 外键字典 / 菜单导航 / 骨架与演示页之辨 / 资产回补 / 同源故障 / 建站缺步 / caret 版本漂移 / **验收判据陷阱** / **角色授权表格三连坑（0 掩码·嵌套树·数据源）** / **回填多选 null 首帧崩溃** / **控件链 v-if 兜底双控件** / **本地 DLL 取 MVC 原版视图** / **AI 助手四类静默失效** / **审计字段跑进表单** / **ConfigView 空白与存不上（`GetFields`→`Meta`、PUT 整对象）** / **字典串写进 `mapField` 打坏实体行** / **五条重载路径排序不一致** / **`.stop` 遇上 TDesign 自定义事件**），以下仅保留最高频行为警示：
+> **全量 96+ 条陷阱（含症状→根因→修复→assets 指针）已外移至 `references/troubleshooting.md`，按 9 组分类**：G1 后端契约/权限 / G2 请求层与代理 / G3 字段映射选型 / G4 列表表格渲染 / G5 树形 / G6 表单校验控件 / G7 登录会话外壳 / G8 前端工程 / G9 Lov+CDP 验收。**异常先查该文件**（组目录定位 → 读条目），**另有 G10~G30 为后续实测追加的独立条目**（配置体系 / 生成器行为 / 外键字典 / 菜单导航 / 骨架与演示页之辨 / 资产回补 / 同源故障 / 建站缺步 / caret 版本漂移 / **验收判据陷阱** / **角色授权表格三连坑（0 掩码·嵌套树·数据源）** / **回填多选 null 首帧崩溃** / **控件链 v-if 兜底双控件** / **本地 DLL 取 MVC 原版视图** / **AI 助手四类静默失效** / **审计字段跑进表单** / **ConfigView 空白与存不上（`GetFields`→`Meta`、PUT 整对象）** / **字典串写进 `mapField` 打坏实体行** / **五条重载路径排序不一致** / **`.stop` 遇上 TDesign 自定义事件** / **列表/详情露出字段原始值（CellView 统一判定）**），以下仅保留最高频行为警示：
 
 1. **「源码改对了错误照旧」→ 先怀疑 stale 构建产物（第一名）**：改契约/登录类代码后四步闭环——① `npm run build` 退出码 0；② `grep dist/assets/index-*.js` 确认新关键字**存在**、旧 bug 关键字**消失**（如应见 `category:0` 且无 `category:""`）；③ 浏览器硬刷新；④ dev 模式重启会话。最快判定：node 直接跑 `normToken` 喂真实 JSON。
 2. **登录契约**：SPA 用 `POST /Auth/Login`（非 `/Admin/User/Login`）、`username` 非 `userName`、`category` 传枚举整数（`''`/`'Password'` → `code:-2`）、令牌 snake_case 走 `normToken` 三向兜底、`LoginConfig.oAuth` 大写 A。真实 HTTP 响应是字段名唯一权威。
 3. **`mapField` 双语义 + 表单只下发虚拟映射字段**：★ **字典/枚举走 `dataSource`，`mapField` 只放原始字段名**（§4.8.1.1 红线，字典串写进 `mapField` 会污染实体行、列表整片空白 → G28）；`mapField` 纯标识符一律判映射字段（目标不必在字段集）；提交键用真实列名（§4.8/4.8.1）。
+   ★ **值集补好了不等于显示对了**：列表/详情必须走 `resolveCell()`→`CellView`，**禁止 `row[key]` 直出**（§4.8.1.2、G31）。判据：页面里搜不到 `0001-01-01`、日期不带 `00:00:00`、有字典未命中的值呈灰字虚线且带 tooltip。
 4. **405 = 主键放 URL path**：改 `PUT /{base}`（body 带主键）、删 `DELETE /{base}?id=xxx`；**双 `/api` 前缀 → 404**（路径不再写 `/api`）。
 5. **树形三连**：`t-enhanced-table`（t-table 不支持）+ `:tree` 传对象 + `loadAll` 全量构建；判定聚合全部字段组、认 `mapField=ParentID`。
 6. **字段命名归一**：★ 实测（2026-09-13）后端**响应键名已是 camelCase**（`displayName`/`typeName`/`categoryName`/`parentID`），行数据无需再 camelize；但**字段名这个值本身**仍是 PascalCase（`f.name==='CategoryName'`、`f.mapField==='CategoryID'`）。`camel/normalizeRows` 保留为幂等兜底（`ID→id`、`ParentID→parentID`）；★ **两端点别混用（详见 §4.4 首表）：`GetPage`=元数据、`GET /api/{area}/{ctrl}`=数据行**——`GetPage` 的 `data.list` 是**列定义数组**（`data.list.length` = 列数，非行数），行数据只在**无 action 段**的 `GET /api/{area}/{ctrl}` 的 `data:[rows]`；`extractListPayload` 只从 `rows/page.rows/Page.Rows/data` 取行、**不读 `list` 键**。

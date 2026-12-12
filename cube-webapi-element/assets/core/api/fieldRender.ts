@@ -415,6 +415,267 @@ export function labelOf(f: DataField, value: unknown, lookups?: LookupMap): stri
   return one(value);
 }
 
+/* ------------------------------ 单元格视图模型 ------------------------------ */
+
+/**
+ * 单元格视图模型：`labelOf` 只回答「值映射成什么文字」，回答不了「这一格该用什么形态」。
+ * 列表（ListPage 表格）与详情（DetailDrawer）必须共用 `resolveCell()` 这一个判定入口，
+ * 否则新增一种形态就会漂移成「同一份数据在列表和抽屉里两种样子」，且不报错。
+ */
+export type CellKind =
+  | 'empty'
+  | 'text'
+  | 'password'
+  | 'image'
+  | 'color'
+  | 'file'
+  | 'icon'
+  | 'tags'
+  | 'mapped'
+  | 'dict-missing'
+  | 'bool'
+  | 'date'
+  | 'datetime'
+  | 'duration'
+  | 'number'
+  | 'mail'
+  | 'tel'
+  | 'url'
+  | 'html'
+  | 'link';
+
+export interface CellView {
+  /** 形态：决定渲染器出什么元素 */
+  kind: CellKind;
+  /** 主文本：兜底渲染 / tooltip / 导出都取它 */
+  text: string;
+  /** tags 用（多值标签） */
+  list: string[];
+  /** 原值，供排序、导出、二次加工 */
+  raw: unknown;
+}
+
+const NUMERIC_TYPE_NAMES = new Set([
+  'int16',
+  'int32',
+  'int64',
+  'int',
+  'long',
+  'short',
+  'byte',
+  'sbyte',
+  'uint16',
+  'uint32',
+  'uint64',
+  'uint',
+  'ulong',
+  'ushort',
+  'single',
+  'float',
+  'double',
+  'decimal',
+]);
+
+/** 富文本剥标签取纯文本（列表里塞不了块级 HTML，但也不该把 `<p>…</p>` 原样显示） */
+export function stripHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * 空日期判据。XCode 的 DateTime 没有真 NULL，未赋值落 `0001-01-01`（DateTime.MinValue）；
+ * 历史库还可能是 `1899-12-30`（Excel 基准）或 `1900-01-01`。故用「年 ≤ 1901」而非精确比对。
+ * 与框架 `ViewHelper.FormatValue` 的 `Year <= 1` 同源，此处放宽到 1901 以覆盖脏值。
+ */
+export function isEmptyDateValue(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return false;
+  const t = new Date(String(value).replace(' ', 'T')).getTime();
+  if (Number.isNaN(t)) return false;
+  return new Date(t).getFullYear() <= 1901;
+}
+
+/** 日期格式化：空/XCode 基准日期 → `''`；withTime 且时分均 00 退化为纯日期 */
+export function formatDateValue(value: unknown, withTime = false): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (isEmptyDateValue(value)) return '';
+  const d = new Date(String(value).replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return String(value);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  if (!withTime) return day;
+  const hh = d.getHours();
+  const mm = d.getMinutes();
+  if (hh === 0 && mm === 0) return day;
+  return `${day} ${p(hh)}:${p(mm)}:${p(d.getSeconds())}`;
+}
+
+/**
+ * 时长格式化。★ 框架 `ViewHelper.FormatValue` 对 `TimeSpan*` 的**值语义是秒**
+ * （`TimeSpan.FromSeconds(Utility.ToInt(value))`），不是毫秒也不是刻度；按 description
+ * 含「毫秒/分/小时」切单位。此处按秒输出 `N天 HH:mm:ss`。
+ */
+export function formatDuration(value: unknown): string {
+  const total = Number(value);
+  if (!Number.isFinite(total)) return String(value ?? '');
+  const sign = total < 0 ? '-' : '';
+  let rest = Math.abs(Math.round(total));
+  const days = Math.floor(rest / 86400);
+  rest -= days * 86400;
+  const p = (n: number) => String(n).padStart(2, '0');
+  const hms = `${p(Math.floor(rest / 3600))}:${p(Math.floor((rest % 3600) / 60))}:${p(rest % 60)}`;
+  return `${sign}${days > 0 ? `${days}天 ` : ''}${hms}`;
+}
+
+/**
+ * 该字段是否有「值集来源」。用于区分两种「值没变」：
+ *   无来源 ⇒ 原值即真相（text）
+ *   有来源但未命中 ⇒ 脏数据 / 值集不全（dict-missing，必须显式暴露）
+ */
+export function hasOptionSource(f: DataField, lookups?: LookupMap): boolean {
+  if (f.map && typeof f.map === 'object' && Object.keys(f.map).length) return true;
+  if (dictEntries(f.dataSource).length) return true;
+  if (String(f.lovCode ?? '').trim()) return true;
+  if (isMappedField(f) || isIdField(f) || isIdsField(f)) {
+    const dict = lookupDict(lookups, lookupBaseName(f));
+    if (dict && Object.keys(dict).length) return true;
+  }
+  return false;
+}
+
+/**
+ * 字段名语义兜底。`Model.xml` 常见一个 itemType 都不声明（ATTS 实测 grep 计数为 0），
+ * 故手机 / 邮箱 / 网址三类按名字补。**日期、数值、字典绝不靠字段名猜** —— 猜错的代价是
+ * 整列渲染错形态且不报错。后缀黑名单排除 device / template / count / time 这类同名歧义。
+ */
+function inferSemanticKind(name: string): 'mail' | 'tel' | 'url' | null {
+  const n = String(name ?? '').toLowerCase();
+  if (/(device|template|config|setting|log|count|time|date)$/.test(n)) return null;
+  if (/(^|_)?(mobile|phone|tel|fax)(no|number)?$/.test(n)) return 'tel';
+  if (/(^|_)?(email|mail)(address)?$/.test(n)) return 'mail';
+  if (/(^|_)?(url|homepage|website|link)$/.test(n)) return 'url';
+  return null;
+}
+
+function makeCell(kind: CellKind, text: string, raw: unknown, list: string[] = []): CellView {
+  return { kind, text, list, raw };
+}
+
+/**
+ * ★ 单元格判定唯一入口。10 步，首个命中即采用：
+ *   1 空值（含 XCode 空日期）→ empty
+ *   2 展示型 itemType（password/image/avatar/attachment/color/file/icon）
+ *   3 富文本（html/richtext/markdown）→ html
+ *   4 多值（多选 / 数组）→ tags
+ *   5 字典 / 外键 → mapped | dict-missing
+ *   6 布尔 → bool
+ *   7 日期 / 时长 → date | datetime | duration
+ *   8 联系 / 网址 → tel | mail | url
+ *   9 数值（按 f.scale）→ number
+ *   10 兜底 → text
+ */
+export function resolveCell(f: DataField, value: unknown, lookups?: LookupMap): CellView {
+  const raw = value;
+  const control = selectFormControl(f);
+
+  // 1) 空值 —— 先把「空日期」从日期分支里提出来，否则会渲染成 0001-01-01
+  if (isUnsetValue(value) || isEmptyDateValue(value)) {
+    return makeCell('empty', '', raw);
+  }
+
+  // 2) 展示型 itemType：形态由控件决定，不再看值
+  if (control === 'password') {
+    return makeCell('password', '••••••', raw);
+  }
+  if (control === 'image') {
+    return makeCell('image', String(value), raw);
+  }
+  if (control === 'color') {
+    return makeCell('color', String(value), raw);
+  }
+  if (control === 'icon') {
+    return makeCell('icon', String(value), raw);
+  }
+  if (control === 'file' || control === 'upload') {
+    return makeCell('file', String(value), raw);
+  }
+
+  // 3) 富文本：列表/详情都只展示纯文本（块级 HTML 塞不进一格）
+  if (control === 'rich-text' || control === 'markdown') {
+    const plain = stripHtml(value);
+    return makeCell(plain ? 'html' : 'empty', plain, raw);
+  }
+  if (control === 'json') {
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    return makeCell(text ? 'text' : 'empty', text, raw);
+  }
+
+  // 4) 多值 → tags
+  if (isMultiValue(f) || Array.isArray(value)) {
+    const labels = multiLabels(f, value, lookups);
+    return makeCell(labels.length ? 'tags' : 'empty', labels.join('、'), raw, labels);
+  }
+
+  // 5) 字典 / 外键 —— 命不中要区分「本来没值集」与「值集缺项」
+  const options = resolveOptions(f, lookups);
+  if (options.length) {
+    const hit = options.find((o) => String(o.value) === String(value));
+    if (hit) return makeCell('mapped', hit.label, raw);
+    return makeCell('dict-missing', String(value), raw);
+  }
+  if (hasOptionSource(f, lookups)) {
+    // 有来源但连选项都没取到（如 lookups 尚未加载）→ 仍按缺项提示，别静默显示原值
+    return makeCell('dict-missing', String(value), raw);
+  }
+
+  // 6) 布尔
+  if (control === 'switch') {
+    const on = value === true || value === 1 || String(value).toLowerCase() === 'true' || String(value) === '1';
+    return makeCell('bool', on ? '是' : '否', raw);
+  }
+
+  // 7) 日期 / 时长
+  if (control === 'datetime') {
+    return makeCell('datetime', formatDateValue(value, true), raw);
+  }
+  if (control === 'date') {
+    return makeCell('date', formatDateValue(value, false), raw);
+  }
+  if (control === 'time') {
+    // itemType 以 TimeSpan 开头时值语义是秒，见 formatDuration 注释
+    const isSpan = String(f.itemType ?? '')
+      .toLowerCase()
+      .startsWith('timespan');
+    return makeCell('duration', isSpan ? formatDuration(value) : String(value), raw);
+  }
+
+  // 8) 联系 / 网址 —— 显式 itemType 优先，其次字段名兜底（仅这三类）
+  const semantic = String(f.itemType ?? '').trim() ? null : inferSemanticKind(String(f.name ?? ''));
+  const contact = control === 'tel' ? 'tel' : control === 'email' ? 'mail' : control === 'url' ? 'url' : semantic;
+  if (contact === 'tel') return makeCell('tel', String(value), raw);
+  if (contact === 'mail') return makeCell('mail', String(value), raw);
+  if (contact === 'url') return makeCell('url', String(value), raw);
+
+  // 9) 数值：按 scale 决定小数位（Int64 在框架里以字符串传输，Number 化只用于显示）
+  if (control === 'number' || NUMERIC_TYPE_NAMES.has(String(f.typeName ?? '').toLowerCase())) {
+    const n = Number(value);
+    if (Number.isFinite(n)) {
+      const scale = Number(f.scale ?? 0);
+      return makeCell('number', scale > 0 ? n.toFixed(scale) : String(n), raw);
+    }
+  }
+
+  // 10) 兜底
+  return makeCell('text', labelOf(f, value, lookups) || String(value), raw);
+}
+
 /** 多值标签（详情页拆成多个 tag） */
 export function multiLabels(f: DataField, value: unknown, lookups?: LookupMap): string[] {
   if (value === null || value === undefined || value === '') return [];

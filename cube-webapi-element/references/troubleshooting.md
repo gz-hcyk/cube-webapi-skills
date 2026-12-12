@@ -247,3 +247,151 @@ element-plus/theme-chalk/dark/css-vars.css
 
 修法：新分支接成 `v-else-if`，**一条控件链只允许链首一个 `v-if`**。
 排查：数容器内 `input` 个数，或看分支序列是否出现两个连续 `v-if`。
+
+## G26 ★★★ 列表 / 详情直接显示字段原始值：只有「值→文字」，没有「该用什么形态」（2026-12-12 ATTS 实测修复）
+
+> 对应 TDesign 技能 `references/troubleshooting.md` **G31**（同一次事故的另一端）。两端症状相同、根因相同、
+> 修法相同；**唯一差异是渲染宿主**：TDesign 用 `renderCellView(h, cv, f)` 出 vnode，Element 用 `DetailCellValue.vue` 出模板。
+
+### 症状（一次列表刷新同时出现五种污染）
+
+`GET /api/People/Employee` 实测：
+
+| 列 | 界面显示 | 应该是 |
+|---|---|---|
+| `birthDate` | `1985-03-12 00:00:00` | `1985-03-12` |
+| `leaveDate` | `0001-01-01 00:00:00` | `—` |
+| `idCardHash` | 64 位 SHA256 铺满整格 | 截断 + tooltip |
+| `departmentId` | 裸 `0` | 部门名称，或灰字标「缺项」 |
+| `mobile` | 不可点的纯文本 | `tel:` 可点 |
+
+### 根因：`display()` 与 `labelOf` 都只回答了一半
+
+`ListPage` 的表格插槽是 8 段 `v-else-if`，`DetailDrawer` 模板是 11 段独立分支链，两处都在判「值映射成什么文字」：
+
+```ts
+// 旧 ListPage.display()（已删除）
+function display(f: DataField, v: unknown) {
+  if (isEmpty(v)) return '—';
+  if (isMapped(f)) return labelOf(f, v, lookups.value);   // ← 全部形态问题都塞进这一个分支
+  return String(v);                                        // ← 日期/数值/布尔全走这里
+}
+```
+
+三个致命点：
+
+1. **`labelOf` 是「值 → 文字」函数**，它拿到日期只会 `String(value)`，拿到未命中的外键只会返回原值——**它无法表达「这一格该不该是链接、该不该是色块」**。
+2. **`isMapped` 之后没有第二层判定**：字典命中与字典缺项被合并成同一条路径，值集不全**永远不可见**。
+3. **两条链各自演化**：详情侧多写了 `isDate`（只判 `DateTime`，漏了 `DateOnly`）和 `isLongText`，列表侧没有 —— 同一字段两处两种样子。
+
+### 修法：`resolveCell()` 唯一判定 + `DetailCellValue.vue` 唯一渲染
+
+**① `fieldRender.ts` 增「单元格视图模型」段**（`CellKind` 19 类 / `CellView` / `resolveCell` 10 步 / `isEmptyDateValue` / `formatDateValue` / `formatDuration` / `hasOptionSource` / `stripHtml`），详见 `field-renderers.md §8`。
+
+**② 列表：8 段分支链 → 一行**
+
+```vue
+<template #default="{ row }">
+  <DetailCellValue :cell="cellOf(col.field, row[col.prop])" :f="col.field" />
+</template>
+```
+
+```ts
+function cellOf(f: DataField, v: unknown): CellView {
+  return resolveCell(f, v, lookups.value);
+}
+```
+
+**③ 详情：11 段分支链 → 一行**
+
+```vue
+<el-descriptions-item v-for="f in g.fields" :key="f.name" :label="f.displayName || f.name">
+  <DetailCellValue :cell="cellOf(f)" :f="f" />
+</el-descriptions-item>
+```
+
+**④ 删掉的东西（不删就一定留双源）**
+
+| 文件 | 删除项 |
+|---|---|
+| `ListPage.vue` | `display()`、`isEmpty()`、`labelOf`/`multiLabels`/`isUnsetValue` 的导入、`import { serverUrl }` |
+| `DetailDrawer.vue` | `isBool`/`isMulti`/`isLongText`/`isUpload`/`isEmpty`/`text` 六个函数、`isDateField`/`isDayField`/`isMultiValue`/`isUnsetValue`/`labelOf`/`multiLabels`/`serverUrl` 的导入、失效样式 `.cube-detail__longtext` |
+
+> `isMulti()` 在 `ListPage` 里**保留**——`show-overflow-tooltip` 还在用 `isMultiValue` 判断「多值不该出省略号」。
+
+### ★ 最容易做错的一步：`isUnsetValue` 不够，必须补 `isEmptyDateValue`
+
+```ts
+// 只挡 0001-01-01 前缀 —— 覆盖不了 1899-12-30（Excel 基准）与 1900-01-01（清洗过的脏值）
+export function isUnsetValue(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return true;
+  return String(value).trim().startsWith('0001-01-01');
+}
+
+// 年 ≤ 1901 即空（与框架 ViewHelper.FormatValue 的 Year <= 1 同源，刻意放宽 100 年覆盖脏值）
+export function isEmptyDateValue(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return false;
+  const t = new Date(String(value).replace(' ', 'T')).getTime();
+  if (Number.isNaN(t)) return false;
+  return new Date(t).getFullYear() <= 1901;
+}
+```
+
+`resolveCell` 第 1 步必须 `isUnsetValue(value) || isEmptyDateValue(value)` **两个都判**。只写 `isUnsetValue` 时，
+历史库的 `1899-12-30` 会一路走到日期格式化分支，被 `formatDateValue` 二次判空——**巧合能过**；
+但一旦有人为了「性能」把 `formatDateValue` 里的判空删掉，空日期立刻变回 `1899-12-30`。**判空只准有一处主判据。**
+
+### ★ 第二个易错点：`dict-missing` 不许退回 `text`
+
+`resolveCell` 第 5 步：
+
+```ts
+const options = resolveOptions(f, lookups);
+if (options.length) {
+  const hit = options.find((o) => String(o.value) === String(value));
+  if (hit) return makeCell('mapped', hit.label, raw);
+  return makeCell('dict-missing', String(value), raw);   // ← 有源未命中
+}
+if (hasOptionSource(f, lookups)) {
+  return makeCell('dict-missing', String(value), raw);   // ← 有源但选项还没加载（不能静默当 text）
+}
+```
+
+「无字典源」才是 `text`（原值即真相）。二者混淆的直接后果：ATTS **一次暴露 8 处值集缺项**
+（`身份证件类型=01`、`民族代码=01`、`用工性质=9`…），全部是 `map` 未覆盖的码值。
+**如果当时退回 `text`，这 8 处现在仍然藏在页面里。**
+
+### ★ 第三个易错点：抽子组件时样式不能留在父组件
+
+- `cube-cell--muted` / `cube-cell__tags` / `cube-cell__image` / `cube-cell__color` / `cube-cell__color-dot`
+  在 `assets/core/styles/page.css` 是**全局类**，子组件直接引用，**不要复制进 `<style scoped>`**；
+- 新造的 `.dc-image` / `.dc-richtext` / `.cube-cell__dict-missing` 写在 `DetailCellValue.vue` 自己的 `<style scoped>`；
+- 兜底 `<span>` **不加没有样式规则的类名**——`check-ui-classes` 会把悬空类判 FAIL。
+
+### 第四个易错点：列宽由 `control` 定，不由 `kind` 定
+
+`buildColumns` 不动。`kind` 是**运行时按值**算的（同一列可能空值/日期混排），拿它定列宽会让列宽随数据跳动。
+宽度继续按 `control`：`datetime` 168 / `date` 120 / `time` 100 / `number` 120 / `switch` 88 / `color|icon|image` 96 / 长文本 `minWidth 220`。
+
+### 验收（Playwright，2026-12-12）
+
+| # | 断言 | 结果 |
+|---|---|---|
+| 1 | 列表日期列无 `00:00:00` | PASS |
+| 2 | 列表空日期显示 `—` | PASS |
+| 3 | 列表外键列显示名称 | PASS |
+| 4 | `dict-missing` 灰字虚线下划线 + tooltip | PASS |
+| 5 | 手机号渲染为 `tel:` 链接 | PASS |
+| 6 | 布尔列为 `是/否` 标签 | PASS |
+| 7 | 多值列 tags 分隔正确 | PASS |
+| 8 | 图片列缩略图 + 预览 | PASS |
+| 9 | 详情抽屉与列表同字段同形态 | PASS |
+| 10 | 详情富文本不露出 `<p>` 标签 | PASS |
+| 11 | 搜索栏/表单控件未受影响 | PASS |
+| 12 | `check-all.mjs` 七闸门全 PASS | PASS |
+
+### 排查提示
+
+- **「改了没生效」先看是不是改在了 `references/scaffold/src/`**：Element 仓方向是 `assets/core → references/scaffold/src`（`node references/scripts/sync-scaffold.mjs` 整树镜像），改 scaffold 会被覆盖。
+- **「某一列还是原始值」查 `resolveCell` 第几步漏了**：临时在前端 `console.log(f.name, resolveCell(f, v, lookups))`，看 `kind` 是 `text` 还是期望值——`kind` 对了说明渲染器缺分支，`kind` 错了说明判定顺序被挤后。
+- **`col.cell` 在 TDesign 是 `(h, params)`，在 Element 是插槽 `#default="{ row }"`**：跨仓抄代码时这一层必须重写，抄过来只会得到空白列。

@@ -146,9 +146,9 @@ description: cube-webapi-tdesign 前端排障手册 —— 契约/渲染/树形/
 
 **条目全文**：
 
-- **⚠️ 列表页 `table-layout:auto` + `fixed:'right'` 操作列 = 双坑（页面撑出屏幕 + 固定列失效，实测 NV8021X）**：TDesign 固定列**只在 `table-layout:fixed`（默认值）下可靠生效**——fixed 布局渲染 `<colgroup>`，`width` 来自列定义（无 width 的列 overflow 时被压成 100px，故**每列必须显式 width**）；列宽合计 > 容器时 `.t-table__content` 自身出横向滚动条，sticky 操作列钉住可视区右缘。写成 `table-layout="auto"` 后：① 内部 `<table>` 宽由内容决定（`width:100%` 在 auto 下是"下限"而非"上限"），超宽表把**整个页面撑出屏幕宽度**；② 表格外层容器被撑宽后 scrollWidth==clientWidth，TDesign 的 `isWidthOverflow` 永远 false → **操作列 `fixed:'right'` 完全不生效**（用户投诉"操作栏没钉在右侧"）。**修法**：`t-table`/`t-enhanced-table` 一律不写 `table-layout`（吃默认 fixed）；`buildColumns` 按元数据推导显式 width（bool 80/图片图标颜色 90/数值 100/日期时间 170/日期 120/文本按 length×13px 钳制 [120,260]/兜底 150，长内容走 `ellipsis` 截断）；操作列 width 含宿主 `row-actions` 插槽宽度（≥180）。外层另保留 `min-width:0`（.content/.cube-list-page）防 flex 撑爆。assets/core/components/cube/ListPage.vue 与 fieldRender.ts 已按此落地。
+- **⚠️ 列表页 `table-layout:auto` + `fixed:'right'` 操作列 = 双坑（页面撑出屏幕 + 固定列失效，实测 NV8021X）**：TDesign 固定列**只在 `table-layout:fixed`（默认值）下可靠生效**——fixed 布局渲染 `<colgroup>`，`width` 来自列定义（无 width 的列 overflow 时被压成 100px，故**每列必须显式 width**）；列宽合计 > 容器时 `.t-table__content` 自身出横向滚动条，sticky 操作列钉住可视区右缘。写成 `table-layout="auto"` 后：① 内部 `<table>` 宽由内容决定（`width:100%` 在 auto 下是"下限"而非"上限"），超宽表把**整个页面撑出屏幕宽度**；② 表格外层容器被撑宽后 scrollWidth==clientWidth，TDesign 的 `isWidthOverflow` 永远 false → **操作列 `fixed:'right'` 完全不生效**（用户投诉"操作栏没钉在右侧"）。**修法**：两张表一律显式 `table-layout="fixed"`；`buildColumns` 按元数据推导权重 `_w`（bool 84/日期时间 172/日期 128/时间 104/图片 88/颜色 112/图标 80/文件 104/映射·枚举·外键 128/文本 120/兜底 104，文本按 `length×8+40` 钳制 [120,360]，主键 ≤140，且不窄于标题宽），再由 `applyColumnWidths()` 折成**纯百分比**；操作列走**固定 px**（`176 + 实体动作数×96`）。两者同一量纲，合起来即"总宽恒等于容器宽"。⚠️ 早期此处写的是 `table-layout:auto` + 无 width 依赖内容自适应 + `width:120` 操作列 —— **该方案已被证伪并整体撤回**，它与"压进一屏、不横向滚动"的目标直接冲突（auto 下 `ellipsis` 的 `nowrap` 使 min-content = max-content = 全文宽度，截断永不触发，列被撑到最长文本宽）。外层另保留 `min-width:0`（.content/.cube-list-page）防 flex 撑爆。`assets/core/components/cube/ListPage.vue` 与 `fieldRender.ts` 已按此落地。
 
-- **列表「列宽不断刷新」的根因是 `columns` 引用被反复重建，而非「没写死 width」（高频坑，实测）**：典型现象——打开列表页列宽不停抖动。**`fieldRender.buildColumns` 生成的列定义数组「引用」必须稳定**：TDesign 表格每次拿到新 `columns` 数组就重建列头、重算列宽。给每列写死 `width` 只是「用固定宽度掩盖反复重建」，代价是牺牲「自适应列宽」需求——**不是根因修复**。**根因**：`columns` 若依赖 `columnLookups`（外键/枚举字典），而字典在初始化期 `schema → lookups → data` 分批到达（映射列还会从「原始 ID」变成「名称」），每次字典到达就生成新 `columns` 数组 → 列宽被反复重分布 → 即「列宽不断刷新」。**正确修复（同时满足「自适应列宽」+「操作列固定右侧」两项原始需求）**：① `buildColumns(fields, getLookups?)` 只由 `fields`（schema.list）生成列定义，**不接收也不依赖字典**；字典通过 `getLookups()` 在 `cell` 渲染时**按需读取**（如 `() => columnLookups.value`，响应式），字典到达后表格自动重渲对应单元格、只更新内容不重建列；② 数据列**不写死 `width`**，列宽交由 TDesign 表格 `table-layout:auto` 下按内容自适应（窗口/容器变化列宽随之调整），长文本列配 `ellipsis` 截断；③ 操作列 `fixed:'right'` + `width:120`（fixed 列需明确 `width` 才能正确 sticky 钉右）；④ 两张 `<t-table>` 加 `table-layout="auto"`（默认 `fixed` 会把无 width 列均分容器、且固定列在均分下无横向滚动、钉右效果弱；`auto` 下内容撑宽、列多时横向滚动、操作列 sticky 钉右）。`assets/core/api/fieldRender.ts`（`buildColumns` 稳定引用 + `getLookups` 闭包）、`assets/core/components/cube/ListPage.vue`（操作列 `fixed:'right'`+`width:120` + 两表 `table-layout="auto"`）已落地。⚠️ `（已归档）lite-demo/src/api/fieldRender.ts` **并未同步**——它是**精简变体**（406 行 vs core 1077 行；`dataSource` 出现 1 次 vs 17 次），按 `DEMO-DIVERGENT` 处理（非漂移）。**自适应屏幕宽 + 操作列钉右缘 + 不撑破页面（三项须同时满足）**：`table-layout:auto` 下**内部 `<table>` 元素宽度由内容决定**——`.t-table`（外层 div）虽 `width:100%`，但内容窄时表格不满容器、右侧留白；内容超宽时又会**把外层 flex 容器顶宽、页面超出屏幕出现浏览器横向滚动条**。三处修复缺一不可：① CSS 强制内部 table 铺满：`.cube-list-page :deep(.t-table > table), .cube-list-page :deep(.t-table .t-table__content table) { width: 100%; }`（内容超宽时 CSS 表不能窄于 min-content，仍会撑开 → `.t-table__content` 的 `scrollWidth > clientWidth` → TDesign `isWidthOverflow`（useFixed.mjs）检测到溢出并启用自身横向滚动，操作列 `fixed:'right'` sticky 钉右缘）；② **flex 子项 `.content` 必须 `min-width: 0`**（核心）——flex 子项默认 `min-width:auto` 会被超宽表格撑大，导致 TDesign 测得的容器宽 = 撑开宽、`isWidthOverflow` 永远 false、表格自身横向滚动失效、页面整体溢出；③ 页面容器 `.cube-list-page { width:100%; min-width:0 }`。`assets/core/layouts/BasicLayout.vue`（`.content{min-width:0}`）、`assets/core/components/cube/ListPage.vue`（容器约束 + 内部 table 铺满）已落地。
+- **列表「列宽不断刷新」的根因是 `columns` 引用被反复重建，而非「没写死 width」（高频坑，实测）**：典型现象——打开列表页列宽不停抖动。**`fieldRender.buildColumns` 生成的列定义数组「引用」必须稳定**：TDesign 表格每次拿到新 `columns` 数组就重建列头、重算列宽。**根因**：`columns` 若依赖 `columnLookups`（外键/枚举字典），而字典在初始化期 `schema → lookups → data` 分批到达（映射列还会从「原始 ID」变成「名称」），每次字典到达就生成新 `columns` 数组 → 列宽被反复重分布 → 即「列宽不断刷新」。**正确修复**：① `buildColumns(fields, getLookups?)` 只由 `fields`（schema.list）生成列定义，**不接收也不依赖字典**；字典通过 `getLookups()` 在 `cell` 渲染时**按需读取**（如 `() => columnLookups.value`，响应式），字典到达后表格自动重渲对应单元格、只更新内容不重建列；② 列宽**不用 JS 量宽 + ResizeObserver**——那会形成「测量 → 重算 → 列定义引用变化 → 表格重建 → 列宽抖动」的回路，正是本坑的成因；宽度交给 CSS 引擎（纯百分比），窗口缩放零成本重排；③ 操作列 `fixed:'right'` + **固定 px** `width`（fixed 列需明确 width 才能正确 sticky 钉右）；④ 两张 `<t-table>` 显式 `table-layout="fixed"`。⚠️ 此处旧文曾主张"数据列不写 width、靠 `table-layout:auto` 按内容自适应"作为"同时满足自适应 + 钉右"的修复 —— **该结论已撤回**：auto 布局下列宽由内容决定，长文本列会把表撑大，既不"自适应容器"也不"压进一屏"；且 `fixed:'right'` 在不溢出的容器里本就无从生效。现行实现见 `assets/core/api/fieldRender.ts`（`estimateColWidth` → `_w` → `applyColumnWidths` 折百分比）与 `assets/core/components/cube/ListPage.vue`（两表 `table-layout="fixed"` + 操作列固定 px + `min-width:560px` 兜底）。
 
 - **TDesign `t-table` 的 `col.cell` 回调签名是 `(h, params)`，不是 `({ row })`（高频坑，实测崩溃）**：`fieldRender.buildColumns` 生成列表列时若给列传了 `cell` 渲染函数，**必须写成 `(_h, params) => ...` 并取 `params.row`**，绝不能写成 `({ row }) => ...`。原因：TDesign 1.20.x 内部实现 `col.cell(h, params)`（`tr.mjs` 的 `renderCell`），**第 1 个参数是渲染函数 `h`，第 2 个才是 `{ row, rowIndex, col, colIndex }`**。若写成 `({ row })`，实际是在解构 `h`（一个函数），`row` 恒为 `undefined`，一旦访问 `row[xxx]` 就抛 `TypeError: can't access property "xxx", row is undefined`（报错栈 `cell fieldRender.ts` + `renderCell tr.tsx`）。**典型现象**：任何含映射/布尔列（`Sex`/`Enable` 等）的列表页整页崩溃白屏。**务必** `cell: (h, params) => labelOf(f, params?.row?.[key], lookups)` 并用 `?.` 防御 `params.row` 为 `undefined`。`assets/core/api/fieldRender.ts`（`buildColumns`）已按此修正。
 
@@ -1308,3 +1308,156 @@ function effectiveSortParams(): Record<string, unknown> | undefined {
 
 - 「按钮点了没反应」**先看控制台有没有一行被忽略的 TypeError**。这类失败不会让按钮变灰、不会红框，功能层完全看不出「压根没绑上」。
 - 断言不能只验「界面没报错」，要验「**副作用真的发生**」（标签数、行数、弹窗开关状态）。
+
+## G31 ★★★ 列表/详情直接显示字段原始值：只有「值→文字」的 `labelOf`，没有「该用什么形态」的判定（2026-12-12 ATTS 实测修复）
+
+**症状**
+
+功能全对，观感全错。同一份元数据，表单侧控件选得好好的（下拉、日期选择器、富文本），一进**列表页**和**详情抽屉**就退回原始值——五类污染同时出现：
+
+| 现象 | 实例 | 用户实际看到 |
+|---|---|---|
+| 日期带时分秒 | `birthDate` | `1985-03-12 00:00:00` |
+| 空日期显示基准值 | `leaveDate` | `0001-01-01 00:00:00` |
+| 摘要整段铺开 | `idCardHash` | 64 位 SHA-256 把「姓名」列挤成一条 |
+| 裸外键 | `departmentId` | `0` |
+| 该点的不给点 | `mobile` | `13800001111`（不可点击、不可复制成链接） |
+
+**根因：`labelOf` 只回答「映射成什么文字」，回答不了「这一格该用什么形态」**
+
+旧实现里，列表 `buildColumns` 与详情 `cellOf` 各自判「有没有字典」：
+
+```ts
+// ❌ 修前：判到 isMapped 就渲染，其余原样 toString
+const isMapped = !!(map && Object.keys(map).length);
+const cell = isMapped
+  ? (_h, p) => map[p.row[key]] ?? p.row[key]
+  : (_h, p) => p.row[key];        // ← 日期、摘要、外键、手机号全走这条
+```
+
+于是「映射」成了唯一的分支。`2026-12-01 00:00:00` 没有字典 → 原值；`0001-01-01` 没有字典 → 原值；手机号没有字典 → 纯文本。**判定的维度选错了**：需要的不是「有没有字典」，而是「这一格是什么品类」。
+
+**修法：引入单元格视图模型 `CellView`，让列表与详情共用同一个 `resolveCell`**
+
+```ts
+export type CellKind =
+  | 'empty' | 'text' | 'password' | 'image' | 'color' | 'file' | 'icon'
+  | 'tags' | 'mapped' | 'dict-missing' | 'bool' | 'date' | 'datetime'
+  | 'duration' | 'number' | 'mail' | 'tel' | 'url' | 'html' | 'link';
+
+export interface CellView {
+  kind: CellKind;   // 形态
+  text: string;     // 主文本（兜底渲染 / tooltip）
+  list: string[];   // tags/multi 用
+  raw: unknown;     // 原值，供排序/导出
+}
+```
+
+`resolveCell(f, value, lookups?, lovOptions?)` 做 10 步判定，**首个命中即采用**：
+
+```
+1 空值（含 XCode 空日期）        → empty
+2 展示型 itemType（password/image/avatar/attachment/color/file/icon）
+3 富文本（html/richtext/markdown）→ html（剥标签取纯文本入 text）
+4 多值（multiple / 数组）        → tags
+5 字典 / 外键                    → mapped | dict-missing
+6 布尔                          → bool（是/否）
+7 日期 / 时长                    → date | datetime | duration
+8 联系 / 网址（tel/mail/url）    → tel | mail | url
+9 数值（按 f.scale）             → number
+10 兜底                         → text
+```
+
+列表侧：
+
+```ts
+// ✅ 修后
+cell: (_h: any, params: any) =>
+  renderCellView(_h, resolveCell(f, params?.row?.[key], getLookups?.(), getLovOptions?.()), f),
+```
+
+详情侧（`DetailDrawer.cellOf`）**调用同一个函数**，把判定链塌缩成一行：
+
+```ts
+function cellOf(f: DataField): DetailCell {
+  return { name: f.name, label: f.displayName ?? f.name, f,
+    cell: resolveCell(f, data.value?.[camel(f.name)], props.lookups, props.lovOptions) };
+}
+```
+
+**关键设计：`dict-missing` —— 把「值没变」拆成两种语义**
+
+这是本次改动最大的意外收益。原来的判定把两件事混为一谈：
+
+| 场景 | 有字典源吗 | 原值意味着 | 正确 kind |
+|---|---|---|---|
+| 字段本来就没有值集（姓名、备注） | 无 | **原值即真相** | `text` |
+| 字段有值集但没命中（`IdCardType=01` 而字典里只有 `1`） | **有** | **脏数据 / 值集不全** | `dict-missing` |
+
+判据 `hasOptionSource(f, lookups, lovOptions)`。第二类必须显式区分：渲染成**灰字 + 虚线下划线 + tooltip「未匹配到字典项：01」**。ATTS 人员列表一上这个形态，**一次暴露 8 处值集缺项**（`身份证件类型=01`、`民族代码=01` …）——而旧实现把这些脏数据静默显示成原值，等于永久捂住。
+
+> ★ **不要为了「看起来干净」把 `dict-missing` 悄悄退回 `text`**。退回的代价是缺陷永远不可见：用户以为「显示的就是对的值」，直到某天导出报表对不上账。
+
+**日期判空的第二道闸**
+
+XCode 的 `DateTime` 没有真 NULL，空值落 `0001-01-01`（`DateTime.MinValue`）；历史库还可能是 `1899-12-30`（Excel 基准）或 `1900-01-01`。所以判据不能写 `=== '0001-01-01'`：
+
+```ts
+function isEmptyDateValue(v: unknown): boolean {
+  const t = new Date(String(v)).getTime();
+  if (Number.isNaN(t)) return false;
+  return new Date(t).getFullYear() <= 1901;   // ← 阈值 1901，覆盖三种脏值
+}
+```
+
+`formatDateValue(v, withTime)`：`withTime=true` 且**时分均 00 → 退化为纯日期**。这一条专治 `2026-12-01 00:00:00`——业务上它就是「一天」，只是存储带了个零点。
+
+**为什么必须抽子组件（而不是在模板里再抄一遍分支链）**
+
+`DetailDrawer` 原模板把「按 kind 分支」的 11 条 `v-else-if` **写了两遍**（一段给常规字段、一段给跨列字段）。任何新 kind 都要改两处，漏一处就是「同一份数据在抽屉里两种样子」。修法是抽出 `DetailCellValue.vue`，模板只留一行：
+
+```vue
+<DetailCellValue :cell="c.cell" :f="c.f" />
+```
+
+> ⚠️ **抽组件时样式必须一起搬。** 写成子组件但样式留在父组件 `<style scoped>` 里，类名会被 scoped 哈希隔离 → 子组件内匹配不到规则，`check-ui-classes` 闸门直接判「悬空形态类」FAIL。反之，兜底 `<span>` 上**不要**加一个没有样式规则的类名（如 `dc-plain`），同样会被判悬空。
+
+**实测数据（Playwright 12/12 PASS）**
+
+| # | 判据 | 结果 |
+|---|---|---|
+| 1 | 页面不出现 `0001-01-01` | PASS |
+| 2 | 日期不带 `00:00:00` | PASS（`1985-03-12`） |
+| 3 | 表头 23 列完整 | PASS |
+| 4 | 性别显示「男/女」而非 `1/2` | PASS |
+| 5 | 手机号渲染为 `tel:` 链接 | PASS（2 个） |
+| 6 | 字典缺项提示 | PASS（8 个 `dict-missing`） |
+| 7~12 | 详情抽屉同项全部复检 | PASS（`1985-03-12` / `教师` / `事业编制` / `在职` / 灰字虚线 `01`） |
+
+**排查提示**
+
+- **`itemType` 常常是空的。** ATTS 的 `Model.xml` `grep -c itemType` = **0**——一个 `itemType` 都没声明。所以必须补「字段名语义兜底」`inferSemanticKind()`，但**只兜 `tel`/`mail`/`url` 三类**，并带后缀黑名单（`device|template|config|setting|log|count|time|date`）：
+  ```ts
+  function inferSemanticKind(name: string): 'mail' | 'tel' | 'url' | null {
+    const n = name.toLowerCase();
+    if (/(device|template|config|setting|log|count|time|date)$/.test(n)) return null;
+    if (/(^|_)?(mobile|phone|tel|fax)(no|number)?$/.test(n)) return 'tel';
+    if (/(^|_)?(email|mail)(address)?$/.test(n)) return 'mail';
+    if (/(^|_)?(url|homepage|website|link)$/.test(n)) return 'url';
+    return null;
+  }
+  ```
+  **日期、数值、字典绝不靠字段名猜**——`updateTime` 是日期还是字符串、`count` 是数字还是编码，猜错的代价是整列渲染错形态且无报错。
+- **TDesign `col.cell` 签名是 `(h, params)`**，第 1 参是渲染函数 h，行在 `params.row`。写成 `({ row }) => ...` 会把 h 当 params，`row` 恒 `undefined` → 整列空白，且**不报错**。
+- **`table-layout: auto` 会让「摘要列」把其它列挤没**。列宽必须走权重，用内部字段 `_w`（`maxWidth` 在 TDesign 1.20.2 是死代码：唯一读取点 `hooks/useColumnResize.mjs:129` 的 `col.resize.maxWidth`，`base-table.mjs:467 renderColGroup()` 只输出 `width`/`minWidth`）。
+  **⚠️ 但权重不能折成 `calc((100% - 操作列px) * 权重比)`**——该写法在 `<col>` 上**被浏览器直接忽略**（2026-12 实测 Chromium 151，推翻了早期结论）。正确写法见下条。
+- 判定函数必须**唯一**。列表与详情各写一份 `resolveCell`，第一次能对，第二轮加 kind 就漂移——这类漂移不会报错，只会表现成「列表和详情显示不一样」。
+- **⚠️ `<col>` 上的 `calc()` 被浏览器忽略，纯百分比是唯一可靠的相对宽度写法（2026-12 实测，推翻了 `calc((100% - Npx) * r)` 方案）**：`<col style="width: calc((100% - 256px) * 0.25)">` 被 Chrome 直接丢弃，该列退化为 auto。**三点极具迷惑性**：① CSSOM 仍把它化简成 `calc(9.0439% - 23.1524px)` 显示在 `style` 属性上；② `CSS.supports('width', 'calc((100% - 256px) * 0.25)')` 返回 `true`；③ `getComputedStyle(col).width` 返回一个具体 px 值。**只有 `getBoundingClientRect()` 实测宽度可信**。实验设计上还有个陷阱：**等权列无法区分「calc 生效」与「auto 均分」**——8 个等权列写 calc 时每列 133px（= `(1320-256)/8`），看着像生效；改成 1:2:3:4 不等权立刻暴露，声明 `calc(10% - 25.6px)` 的列实测只剩 6px。对照 `width: 40%` 在 1000px 表宽下精确得 400px。
+  **正确契约**：`table-layout: fixed` + **流体列纯百分比**（`w / total * 100%`）+ **固定列 px**（操作列），两者同一量纲（px 当量），`total` = Σ权重 + Σ固定px 即「理想总宽」。浏览器在 fixed 下按容器宽与 total 的关系分两支：
+  - 容器 **<** total：**固定列优先拿满**，百分比列等比压缩 → 不挤压按钮；
+  - 容器 **>** total：百分比列按自身百分比精确放大，**余量全给固定列** → 无空白也无溢出。
+
+  两支合起来 = **总宽恒等于容器宽，永不横向滚动**，且操作列任何宽度下都不低于其声明 px。实测（8 数据列 + 368px 操作列，total=1684）九档 `[640,768,1024,1280,1320,1440,1684,1920,2560]` 均无横滚、操作列 5 按钮全部单行。实现见 `references/scaffold/src/api/fieldRender.ts` 的 `applyColumnWidths()`。
+  **舍入必须「末列取余量」**：逐列 `toFixed(6)` 会把误差累加（实测 Σ 为 `1.000100`）；让最后一个流体列取 `fluidPctTotal - acc`，Σ 严格等于 `100.000000%`。
+  **表头必须单行截断，不能让折行**：该契约保证「永不横向滚动」，代价是容器窄时列必然被压窄（容器 640px、8 数据列 + 368px 操作列时流体列总和仅 248px，均摊约 31px）。此时表头若允许折行，会按单字换行把表头撑高——实测 640px 下「基本工资」列宽 20px，折成竖排 4 行，整行表头高度 113px（单行时 47px），首屏可见行数骤减且各列高度不齐。**修法**：`.cube-list-page :deep(.t-table th .t-table__th-cell-inner) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }`，并在列定义上给 `attrs: { title }` 让悬停能看全称（TDesign 表头 `th` 的属性来源是 `col.attrs`，见 `components/thead.mjs` 的 `mergeProps({...}, attrs, ...)`；**不要用 `col.ellipsisTitle`**——它虽原生带 tooltip，但只在 `scrollWidth > clientWidth` 时弹出且需悬停 320ms，表头没必要引入这层结构）。实测截断后任何宽度下表头高度恒为 47px，`title` 全部就位。
+  **操作列宽度按实测按钮尺寸推算**（TDesign 默认 14px 字号、`--td-comp-paddingLR-l: 16px`）：「详情/编辑/删除」各 48px 文字，「吊销令牌/强制下线」各 80px；3 个内置按钮需 `144 + 左右 padding 32 = 176px`，每个实体动作再加 `80 + 16 = 96px`。即 `opWidth = 176 + 实体动作数 × 96`。

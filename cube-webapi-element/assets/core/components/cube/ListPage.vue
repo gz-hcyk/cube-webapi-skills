@@ -179,71 +179,7 @@
           :show-overflow-tooltip="col.control !== 'switch' && !isMulti(col.field)"
         >
           <template #default="{ row }">
-            <el-tag
-              v-if="col.control === 'switch'"
-              :type="row[col.prop] ? 'success' : 'info'"
-              effect="light"
-              round
-              size="small"
-            >
-              {{ row[col.prop] ? $t('是') : $t('否') }}
-            </el-tag>
-
-            <el-image
-              v-else-if="col.control === 'image' && row[col.prop]"
-              :src="serverUrl(row[col.prop])"
-              :preview-src-list="[serverUrl(row[col.prop])]"
-              preview-teleported
-              fit="cover"
-              hide-on-click-modal
-              class="cube-cell__image"
-            />
-
-            <span v-else-if="col.control === 'color' && row[col.prop]" class="cube-cell__color">
-              <i class="cube-cell__color-dot" :style="{ background: row[col.prop] }" />
-              {{ row[col.prop] }}
-            </span>
-
-            <el-icon v-else-if="col.control === 'icon' && row[col.prop]" :size="18">
-              <component :is="row[col.prop]" />
-            </el-icon>
-
-            <a
-              v-else-if="(col.control === 'file' || col.control === 'upload') && row[col.prop]"
-              :href="serverUrl(row[col.prop])"
-              target="_blank"
-              rel="noopener"
-              @click.stop
-            >
-              {{ $t('查看附件') }}
-            </a>
-
-            <span v-else-if="isMulti(col.field)" class="cube-cell__tags">
-              <el-tag
-                v-for="(t, i) in multiLabels(col.field, row[col.prop], lookups)"
-                :key="i"
-                size="small"
-                effect="plain"
-                round
-              >
-                {{ t }}
-              </el-tag>
-              <span v-if="!multiLabels(col.field, row[col.prop], lookups).length" class="cube-cell--muted">—</span>
-            </span>
-
-            <a
-              v-else-if="col.control === 'upload' && row[col.prop]"
-              :href="serverUrl(row[col.prop])"
-              target="_blank"
-              rel="noopener"
-              @click.stop
-            >
-              {{ $t('查看附件') }}
-            </a>
-
-            <span v-else class="cube-cell" :class="{ 'cube-cell--muted': isEmpty(row[col.prop]) }">
-              {{ display(col.field, row[col.prop]) }}
-            </span>
+            <DetailCellValue :cell="cellOf(col.field, row[col.prop])" :f="col.field" />
           </template>
         </el-table-column>
 
@@ -340,6 +276,7 @@ import { ArrowDown, Delete, DeleteFilled, Download, Plus, Rank, Refresh, Refresh
 import FieldControl from './FieldControl.vue';
 import FormDialog from './FormDialog.vue';
 import DetailDrawer from './DetailDrawer.vue';
+import DetailCellValue from './DetailCellValue.vue';
 import ChartPanel from './ChartPanel.vue';
 import {
   clearTable,
@@ -350,16 +287,14 @@ import {
   type ExportFormat,
   type ImportOutcome,
 } from '@/api/entityTransfer';
-import { serverUrl } from '@/api/http';
 import { useEntityResource } from '@/api/useEntityResource';
 import {
   buildColumns,
   buildFormItems,
   isMultiValue,
-  isUnsetValue,
-  labelOf,
-  multiLabels,
+  resolveCell,
   toSearchParams,
+  type CellView,
   type DataField,
 } from '@/api/fieldRender';
 
@@ -805,13 +740,14 @@ function isMulti(f: DataField) {
   return isMultiValue(f);
 }
 
-function isEmpty(v: unknown) {
-  return isUnsetValue(v);
-}
-
-function display(f: DataField, v: unknown) {
-  if (isEmpty(v)) return '—';
-  return labelOf(f, v, lookups.value);
+/**
+ * 单元格视图：判定统一走 `resolveCell()`（与 DetailDrawer 同源）。
+ * 原实现在这里写的是 `display()` + 模板里一条 8 分支 v-else-if 链，
+ * 结果是「日期带 00:00:00 / 空日期显 0001-01-01 / 摘要铺满整列 / 手机号不可点」。
+ * 判定与渲染分离后，列表与详情不可能漂移成两种形态。
+ */
+function cellOf(f: DataField, v: unknown): CellView {
+  return resolveCell(f, v, lookups.value);
 }
 
 onMounted(() => resource.init());

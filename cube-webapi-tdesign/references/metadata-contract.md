@@ -194,6 +194,77 @@ interface ApiListEnvelope<T> extends ApiEnvelope<T[]> {
 
 > 不同后端版本个别属性名可能微调（如 `type` vs `typeName`）。以 `cube-webapi-backend` 与运行时实际 JSON 为准；渲染器对缺失字段做容错。
 
+## 4.5 ★ `ViewHelper.FormatValue` —— 框架官方的「值 → 文字」权威（前端必须对齐）
+
+> 反编译 `NewLife.Cube.dll` **6.17.2026.1202**，`NewLife.Cube/ViewHelper.cs`，静态方法签名：
+> `public static String FormatValue(String itemType, Object value, String description = null)`
+
+这是**原生刀锋页**渲染单元格的格式化函数。前端自研列表/详情要做到「和框架看到的一样」，就必须按此函数的口径实现，而不是按 `typeName` 猜。
+
+| `itemType` 前缀 | 值语义 | 框架算法 | 前端对应 |
+|---|---|---|---|
+| `TimeSpan`（含 `TimeSpan` 开头任意大小写） | **值 = 秒数**（不是毫秒、不是刻度） | `Utility.ToInt(value, 0)` → `TimeSpan.FromSeconds(...)`；再按 `description` 关键字切单位：含「毫秒/ms/millisecond」→ `TotalMilliseconds`、含「分/minute」→ `TotalMinutes`、含「小时/hour」→ `TotalHours`，都不含则 `TotalSeconds`；格式串取 `TimeSpan:` **冒号后**的部分（如 `TimeSpan:HH:mm`） | `formatDuration()`：秒 → `N天 HH:mm:ss`，支持自定义格式 |
+| `Time`（`Time` 开头且不是 `TimeSpan`） | **值 = 时间戳**（Unix 秒或 XCode 的 OMaticTime） | `ToDateTime(ToLong(value)).ToLocalTime()`；**`Year <= 1` 返回空串** | 直接按 `datetime` 渲染，并按 `isEmptyDateValue` 判空 |
+| `GMK` / `file*` / `image*` | 值 = 文件 id | 返回 `<a href="/Cube/Download?id={value}">{value}</a>` 原始 HTML 串 | 渲染成可点链接 / 缩略图，**不要 `v-html` 这串** |
+| 空 / 其它 | — | `value?.ToString()` | 走 `resolveCell()` 的常规判定 |
+
+**三条必须照抄的细节：**
+
+1. **`TimeSpan` 的单位是秒。** ATTS 的 `Att_DurationMinutes` 若声明 `itemType="TimeSpan"` 却存分钟数，列表会显示 `1:40:00` 而非 `1:40:00 分钟`——值域错了格式化救不回来。存秒还是存分钟必须在 `Model.xml` 的 `description` 里写明，前端按 `description` 关键字切单位。
+2. **`Time` 的 `Year <= 1` 判空** 与 XCode 空 `DateTime` 落 `0001-01-01` 是**同一个物理事实的两处表现**。前端判空阈值放宽到 `year <= 1901`（覆盖 `1899-12-30` / `1900-01-01` 两种历史脏值），见 `field-renderers.md §10.4。
+3. **`GMK`/`file`/`image` 返回的是带 `<a>` 的 HTML 串**，直接 `v-html` 会有 XSS 面（`value` 未经转义进 `href`）。前端必须自己拼 `Link`/`Image`，不用框架这串。
+
+> ⚠️ **`FormatValue` 的入参是 `itemType`，不是 `typeName`。** 因为 `itemType` 为空时它只做 `ToString()`——这正是「日期显示成 `2026-12-01 00:00:00`、空日期显示 `0001-01-01 00:00:00`」的根因：**框架原生页面走的是别的分支（`ListField` 上有独立格式化），并非 `FormatValue` 兜底**。所以前端不能把 `FormatValue` 当唯一真相，它是**语义字典**：告诉我们 `TimeSpan`=秒、`Time`=时间戳、`Year<=1`=空，而日期/数值/字典的具体形态仍由 `resolveCell()` 按类型判定。
+
+## 4.6 ★ `itemType` 白名单与 `dataSource` 展开规则（反编译实证）
+
+### `IsEditableFormField` —— 哪些 `itemType` 会真的改变控件
+
+> 反编译 `NewLife.Cube.dll` 6.17.2026.1202，`NewLife.Cube/ViewModels/FormField.cs` 附近（`IsEditableFormField`）。
+
+框架认得的 `itemType` 是**一个封闭白名单**，不在表内的值一律被当作普通输入框（**不报错、不提示**，这是「写了 `itemType="datetime"` 却什么都没变」的原因）：
+
+```
+json  html  icon  mail  area  richtext  markdown  password  textarea
+lovtable  color  email  phone  money  area1  area2  area3  area4
+avatar  mobile  number  fax  url  attachment  percentage  percent
+singleselect  multipleselect  lovtablemulti
+```
+
+另有两类**前缀/正则**式识别：
+
+- `file*`、`image*` → 文件/图片上传（`itemType.StartsWith("file")` / `"image"`）
+- `decimal(x,y)` → 定点小数（正则 `^decimal\(\d+,\d+\)$`）
+
+**前端对齐要点：**
+- 声明式 `itemType` 优先于任何字段名推断。`itemType` 非空且在白名单内 ⇒ 按它选控件；**不在白名单内 ⇒ 忽略它**（不要让一个拼错的 `itemType` 把字段变成异常形态）。
+- `mobile` / `phone` / `tel` 三者框架只认前两个；`tel` **不在白名单**。但前端渲染成可点拨号链接时 `tel` 是自己的内部 kind，不依赖后端 `itemType`——两者是不同层面的东西，别混。
+- `percentage` / `percent` 是两套并存命名，前端判定要同时认。
+- `number` 是「普通数字」；带精度的小数用 `decimal(18,2)` 这种写法，**`scale` 字段才是小数位数权威**。
+
+### `DataField.ToDictionary()` 的 `dataSource` 展开
+
+> 反编译 `NewLife.Cube.dll` 6.17.2026.1202，`NewLife.CubeNC/ViewModels/DataField.cs`（约 `ToDictionary()`）。
+
+```csharp
+// 三件事，按顺序
+1) DataSource(null) 返回 IDictionary ⇒ 强转 Dictionary<string,string> ⇒ dictionary["dataSource"]
+2) if (ItemType.EqualIgnoreCase("multipleSelect") || Name.EndsWith("s"))
+       dictionary["multiple"] = true;          // ← 多选标志，前端判据之一
+3) if (DataSource == null && Type.IsEnum)
+       // 用枚举成员的 [DisplayName] 优先、[Description] 兜底，现场生成 dataSource
+```
+
+三条落地结论：
+
+1. **`dataSource` 是对象形态（`Record<string,string>`）时不要用 `Array.isArray` 判空**，走 `dictEntries()` 归一（`metadata-contract.md §4` 已声明双形态，此处给出源码依据）。
+2. **`multiple` 键可能凭空出现**：`Name.EndsWith("s")` 会让 `Remarks`、`Status`、`Address` 这类字段被判成多选。**不要只信 `multiple`**——真多选的判据应由 `typeName` 是否为数组/集合类型优先，`multiple` 仅作补充信号。
+3. **枚举字段即使后端没配 `dataSource`，`ToDictionary()` 也会现场生成**（走 `[DisplayName]`/`[Description]`）。所以「枚举字段没有 dataSource」这件事本身是异常信号，值得查注册顺序；另注意 `[DisplayName]` 加在**枚举成员**上会 `CS0592`（`DisplayName` 只允许类/方法/属性等，不允许 enum 成员），枚举成员只能用 `[Description]`。
+
+> ⚠️ **`MapProvider` 分支只对 `FormField` 生效**（源码：`else if (this is FormField && !IsNullOrEmpty(MapField) && MapProvider != null)`），且受 `Config<CubeSetting>.Current.MaxDropDownList` 限流。
+> 这解释了一个高频困惑：`mapField` 在**表单**侧能出下拉，在**列表**侧看似也生效，但**数据侧**`OnProject` 会把 `mapField` 当属性名投影（补同名 `null` 键，行键 22 → 27，见 §4 红线）。
+> ⇒ **`mapField` 只用于表单控件选型与 lookups 基名，绝不承载字典值。**
+
 ## 5. kind 取值（GetFields?kind=）
 
 | kind | 含义 | 适用 |

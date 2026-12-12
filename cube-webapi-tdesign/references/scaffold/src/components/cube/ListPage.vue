@@ -146,7 +146,7 @@
     <t-table
       v-if="!isTree"
       :row-key="pkKey"
-      table-layout="auto"
+      table-layout="fixed"
       :data="rows"
       :columns="columns"
       :loading="loading"
@@ -184,7 +184,7 @@
     <t-enhanced-table
       v-else
       :row-key="pkKey"
-      table-layout="auto"
+      table-layout="fixed"
       :data="treeData"
       :columns="columns"
       :loading="loading"
@@ -260,6 +260,7 @@
 import { t } from '@/locales';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import {
+  applyColumnWidths,
   buildColumns,
   buildFormItems,
   buildFormRules,
@@ -371,13 +372,26 @@ const allColumns = computed(() => {
     props.showIdColumn !== false,
     () => lovOptions.value,
   );
-  // 列表末尾追加操作列（若未由后端字段提供）：固定宽度并钉在右侧（fixed 列需明确 width 才能正确固定）
-  // 额外行操作会追加在同一格内，故按动作数加宽，避免按钮折行/被挤压（每个动作约 68px）
+  // 列表末尾追加操作列（若未由后端字段提供）：钉在右侧。
+  //
+  // ★ 操作列用**固定 px**，数据列用百分比（见 applyColumnWidths 注释的实测结论）。
+  //   宽度按实测按钮尺寸推算（Chromium 151，TDesign 默认 14px 字号、td padding 16px）：
+  //     · 「详情 / 编辑 / 删除」各占 48px 文字 + 16px 间距
+  //     · 实体动作（吊销令牌 / 强制下线）各占 80px 文字 + 16px 间距
+  //   3 个内置按钮实测需 144 + 左右 padding 32 = 176px；
+  //   5 个按钮（含 2 个实体动作）需 304 + 32 = 336px。
+  //   故基准 176 起算，每个实体动作加 96px（80 文字 + 16 间距）。
+  //
+  //   这里给的是**理想宽度**，容器更宽时该列会被浏览器再放大（fixed 布局把余量给固定列），
+  //   更窄时固定列优先拿满、压缩数据列 —— 两种情形都不会挤压按钮，也不会横向滚动。
+  const opActions = props.enableEntityActions === false ? 0 : actionsOf(props.area, props.controller).length;
+  const opWidth = 176 + opActions * 96;
   if (!cols.some((c) => c.colKey === 'operation')) {
-    const extraActions = props.enableEntityActions === false ? 0 : actionsOf(props.area, props.controller).length;
-    cols.push({ colKey: 'operation', title: '操作', fixed: 'right', width: 120 + extraActions * 68 });
-  }
-  return cols;
+    cols.push({ colKey: 'operation', title: '操作', fixed: 'right', width: opWidth });
+  }  // 权重 → 宽度：流体列折成百分比、操作列保留 px；两者量纲一致，total 即理想总宽。
+  // 为何不用 JS 量宽 + ResizeObserver：那会形成「测量→重算→列定义引用变化→表格重建→列宽抖动」
+  // 的回路，正是本项目此前「列宽不断刷新」的根因；百分比交给 CSS 引擎，窗口缩放零成本重排。
+  return applyColumnWidths(cols);
 });
 
 /* ---------- 列设置（C-04）：显隐 + 顺序 + 恢复默认，按实体落 localStorage ----------
@@ -1057,13 +1071,43 @@ defineExpose({ res, columns, isTree, listComponent });
   font-size: 13px;
 }
 
-/* 页面宽度自适应屏幕：TDesign `.t-table`（外层 div）默认 width:100%，
-   但 table-layout:auto 下内部 <table> 宽度由内容决定——内容窄时表格不满容器、右侧留白。
-   强制内部 table 铺满容器宽：内容需求 > 容器时被撑开（CSS 表不能窄于 min-content），
-   `.t-table__content` 的 scrollWidth > clientWidth → TDesign 检测到溢出并启用自身横向滚动，
-   配合操作列 fixed:'right' 的 sticky 定位，操作列始终钉在表格右缘。 */
+/* 表格宽度契约（`table-layout: fixed`，2026-12-12 改）
+   ─────────────────────────────────────────────────────────────
+   列宽由 applyColumnWidths 产出**两族**：数据列纯百分比、操作列固定 px（权重同量纲）。
+   `table-layout: fixed` 下浏览器据此分两种情形，合起来即「总宽恒等于容器宽」：
+     · 容器 < 理想总宽：固定列（操作列）**优先拿满**，百分比列等比压缩 → 不挤压按钮；
+     · 容器 > 理想总宽：百分比列按百分比精确放大，**余量全给固定列** → 无空白也无溢出。
+     实测 768/1024/1320/1440/1920 五档均无横向滚动条。
+     · fixed 布局下单元格有确定宽度，`ellipsis: true` 的 text-overflow 才真正生效
+       （auto 布局里 `.t-text-ellipsis` 的 `white-space: nowrap` 使 min-content = 全文宽度，
+        截断永不触发，列被撑到最长文本宽 —— 这才是此前「列表被撑大」的真实根因）。
+
+   ⚠️ 数据列不能写 `calc((100% - Npx) * r)`：实测该写法在 <col> 上被浏览器**直接忽略**
+   （CSSOM 会化简成 `calc(9% - 23.2px)`、CSS.supports 也返回 true，极具迷惑性；
+   不等权复测时声明 10% 的列只剩 6px）。纯百分比是 <col> 上唯一可靠的相对宽度写法。
+
+   `min-width` 是**最后的防线**：字段极多时百分比会把每列压到几十像素（表头折成竖排更难读），
+   此时宁可横向滚动也不做「压扁」。触发条件是列数 × 最小可读宽 > 容器宽，
+   即用户主动打开了大量列（列设置里手工勾选），属其自选结果，滚动是合理降级。
+   注意 min-width 生效后 <table> 会比容器宽，TDesign 检测到 scrollWidth > clientWidth
+   会启用自身横向滚动条，配合操作列 fixed:'right' 的 sticky 定位仍钉在右缘。 */
 .cube-list-page :deep(.t-table > table),
 .cube-list-page :deep(.t-table .t-table__content table) {
   width: 100%;
+  min-width: 560px;
+}
+
+/* 表头不折行，超长截断 + 原生 title 提示（2026-12-12 实测补充）
+   ─────────────────────────────────────────────────────────────
+   上面的契约保证「永不横向滚动」，但容器窄时数学上必然把列压窄：
+   容器 640px、8 数据列 + 368px 操作列时，流体列总和只剩 248px，平均每列约 31px。
+   此时表头若允许折行，会按单字换行把表头撑高——实测 640px 下「基本工资」列宽 20px，
+   折成竖排 4 行，整行表头高度 113px（不折行为 47px），既拥挤又让首屏行数骤减。
+   故表头与行数据采用同一策略：**单行 + 截断 + 悬停看全称**（th 上带 title）。
+   注意只作用于 th 内层，不影响 TDesign 的排序图标 / 筛选图标布局。 */
+.cube-list-page :deep(.t-table th .t-table__th-cell-inner) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

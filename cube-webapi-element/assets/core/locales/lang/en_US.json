@@ -75,5 +75,6 @@
   "注册成功，本设备已加入推送通道": "Registered. This device has joined the push channel",
   "确认注销本设备的推送接收？注销后不再收到推送通知": "Unregister push for this device? You will no longer receive push notifications",
   "注销确认": "Unregister confirmation",
-  "已注销本设备": "Device unregistered"
+  "已注销本设备": "Device unregistered",
+  "未匹配到字典项：{v}": "No dictionary entry for: {v}"
 }

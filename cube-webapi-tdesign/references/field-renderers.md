@@ -527,3 +527,149 @@ function selectFormControl(f: DataField): FieldControl {
 （`/cube` 前缀、`/api` 不重复加），仅 `accept`/主题不同（file 不限制图片类型）。
 `onUploadRemove` 需兼容 image/file 两种（移除即把 `formData[字段]` 置空）；editId watch 清空/回填时
 `fileFiles` 与 `formData[字段]`（URL 串）两套值同步初始化，与 image 一致。
+
+## 10. 单元格视图模型（列表 / 详情共用单源，2026-12 起）
+
+> **本节回答的问题：**「表单已经用下拉了，为什么列表/详情还显示原始值？」
+> —— 因为「控件选择」回答的是**编辑**用什么组件，「显示形态」是另一个问题，必须单独有一个判定函数。
+
+### 10.0 为什么必须抽独立一层（一次真实事故）
+
+`labelOf` 只回答「这个值**映射成什么文字**」，回答不了「这一格**该用什么形态**」。
+历史上列表只判一个 `isMapped` 就交给 `labelOf`，详情 `DetailDrawer.cellOf` 又自己写了一套
+「itemType → 多值 → 映射 → 布尔 → 文本」的判定链，两处独立演化，于是同一个字段在三端表现不一致：
+
+| 症状（实测 `GET /api/People/Employee`） | 根因 |
+|---|---|
+| `birthDate` 显示 `1985-03-12 00:00:00` | 没有日期形分支，`String(value)` 原样输出 |
+| `leaveDate` 显示 `0001-01-01 00:00:00` | XCode 空 `DateTime` 落 `MinValue`，没人当它是空 |
+| `idCardHash` 整段 64 位 SHA256 铺开 | 没有「摘要/长文本」概念，只有 `ellipsis` 兜着 |
+| `departmentId: 0` 显示裸 `0` | 外键没有可用字典时，`labelOf` 返回原值，且**没人知道它没命中** |
+| `mobile` 是不可点的纯文本 | 没有联系方式形分支（且 `Model.xml` 一个 `itemType` 都没声明） |
+
+**结论：形态判定必须是一个纯函数，且列表与详情只准调它。**
+
+### 10.1 三个类型：`CellKind` / `CellView` / 判定入口
+
+```ts
+export type CellKind =
+  | 'empty' | 'text' | 'password' | 'image' | 'color' | 'file' | 'icon'
+  | 'tags' | 'mapped' | 'dict-missing' | 'bool' | 'date' | 'datetime'
+  | 'duration' | 'number' | 'mail' | 'tel' | 'url' | 'html' | 'link';
+
+export interface CellView {
+  kind: CellKind;
+  text: string;    // 单值显示文本（tags 为顿号拼接结果）
+  list: string[];  // kind=tags 时逐项映射后的标签
+  raw: unknown;    // 原值（image/color/file 与详情 v-html 需要）
+}
+
+export function resolveCell(f: DataField, value: unknown,
+  lookups?: LookupMap,
+  lovOptions?: Record<string, { value: string|number; label: string }[]>): CellView
+```
+
+`resolveCell` 是**唯一判定入口**，两个消费方：
+
+| 消费方 | 用法 |
+|---|---|
+| 列表 | `buildColumns` 的 `col.cell`：`renderCellView(h, resolveCell(f, params.row[key], ...), f)` |
+| 详情 | `DetailDrawer.cellOf`：`resolveCell(f, data[camel(f.name)], props.lookups, props.lovOptions)` → 传给 `DetailCellValue.vue` |
+
+### 10.2 判定顺序（首个命中即采用，顺序本身是契约）
+
+1. **空值**：`null` / `''` / **日期型且 `isEmptyDateValue`**（`年 ≤ 1901` 即空）→ `empty` → 渲染 `-`
+2. **展示型 `itemType`**：`password`（掩码）/ `image`·`avatar`·`attachment`（缩略图）/ `color`（色块）/ `file`（下载链接）/ `icon`（字体图标）
+3. **富文本** `html`·`richtext`·`markdown` → 列表**剥标签取纯文本**，详情 `v-html` 渲原 HTML
+4. **多值**（逗号分隔，见 §3.5）→ 逐项 `labelOf` 后 `tags`
+5. **字典 / 外键** → 命中 `mapped`；**有源未命中 → `dict-missing`**
+6. **布尔** → `bool`（是/否）
+7. **日期 / 时长**：`TimeSpan*` → `duration`（秒）；`DateTime*` → `datetime`；`Date` → `date`
+8. **联系 / 网址** → `mail` / `tel` / `url`（可点击）
+9. **数值** → `number`（按 `f.scale` 定小数位）
+10. **兜底** → `text`
+
+### 10.3 ★ `dict-missing`：让「值集缺项」变成可见缺陷
+
+第 5 步刻意把「值没变」拆成两种**语义完全不同**的情况：
+
+- **没有字典源** ⇒ 原值就是真相（如 `Remark`），渲染 `text`，正常显示；
+- **有字典源但没命中** ⇒ **脏数据 / 值集不全**，渲染 `dict-missing`：原值 + 灰字虚线 + tooltip「未匹配到字典项」。
+
+判据是 `hasOptionSource(f, lookups, lovOptions)`：`map` / `dictEntries(dataSource)` / `isMapDictField`
+/ `lovCode` 有值集 / 枚举 `lookups` / 外键 `lookups` 任一命中即为「有源」。
+
+> **为什么值得单独一个 kind：** 如果静默显示原值，`性别=9` 和 `性别=` 看起来一样"正常"，
+> 值集缺项会永远藏在页面里。实测 ATTS 人员列表一次暴露 8 处缺项（`身份证件类型=01`、`民族代码=01`…），
+> 全是因为 `map` 未覆盖这些码值——**没有这个 kind 就永远发现不了**。
+
+### 10.4 日期：为什么不能交给 TDesign
+
+TDesign `col.cell` 返回字符串就是原样输出。`formatDateValue(value, withTime)`：
+
+- `withTime=false` → `yyyy-MM-dd`
+- `withTime=true` → `yyyy-MM-dd HH:mm`，**但时分均为 `00` 时退化为纯日期**
+  （"本身就是日期"的列不该被加上无意义的 `00:00`）
+- 空值 / XCode 基准日期 → `''`（由 `empty` 渲染成 `-`）
+- 支持 `Date` 对象、`10 位`/`13 位` 时间戳、`yyyy-MM-dd` / `yyyy/MM/dd` 字符串；无法解析则原样返回
+
+### 10.5 时长：`TimeSpan` 的值语义是**秒**（反编译实证）
+
+依据框架官方 `ViewHelper.FormatValue(string itemType, object value, string description)`
+（`NewLife.Cube.dll` 6.17.2026.1202 反编译）：
+
+- `TimeSpan` 前缀 → `TimeSpan.FromSeconds(Utility.ToInt(value, 0))`，**值是秒，不是毫秒**；
+  并按 `description` 含 `毫秒/ms/millisecond`、`分/minute`、`小时/hour` 切换单位
+- `Time` 前缀 → 值是**时间戳**：`ToDateTime(ToLong(value)).ToLocalTime()`，`Year <= 1` 返回 `""`
+- `TimeSpan:format` / `Time:format` 支持自定义格式串，`format` 后全部是格式
+- `GMK`、`file`、`image` → `<a href="/Cube/Download?id={value}">{value}</a>`
+- `itemType` 为空 → `value.ToString()`
+
+`formatDuration(value)`：秒 → `N天 HH:mm:ss`（`7200` → `02:00:00`），非数字原样返回。
+
+### 10.6 ★ `itemType` 缺失时的字段名语义兜底（本项目必需）
+
+**实测 ATTS 的 `Model.xml` 一个 `itemType` 都没有**（`grep -c itemType` = 0），魔方 RCL 自带实体也大多如此——
+`Mobile`/`Email` 只有 `DataType=String`。只认 `itemType` 的话，「组件选择」在缺元数据时**静默退化为原样输出**。
+
+故 `inferSemanticKind(name)` 在 **`itemType` 为空时**按字段名兜底：
+
+| 字段名匹配 | kind | 例 |
+|---|---|---|
+| `mobile` / `phone` / `tel` / `fax`（可带 `no`/`number`） | `tel` | `Mobile`、`ContactPhone`、`FaxNo` |
+| `email` / `mail`（可带 `address`） | `mail` | `Email`、`MailAddress` |
+| `url` / `homepage` / `website` / `link` | `url` | `Homepage` |
+
+**边界（刻意收窄，不要扩）：**
+- 只兜底**语义确定、误判无副作用**的三类（多/少一个 `mailto` 链接不影响数据理解）；
+- 后缀黑名单 `device|template|config|setting|log|count|time|date`：`MobileDevice`、`EmailTemplate` 不误判；
+- **日期、数值、字典绝不靠字段名猜**——它们已有 `typeName` / `map` / `mapField` 这些权威依据；
+- `itemType` 一旦显式声明，**一律以 `itemType` 为准**（第 2 步先于第 8 步命中），兜底不覆盖显式声明。
+
+### 10.7 详情侧：`DetailCellValue.vue`（消掉模板重复两遍）
+
+`DetailDrawer` 原来把同一套 `v-if` 分支链**在 tab 分支与扁平分枝各写了一遍**，任何新增形态都只能改一处。
+现抽为独立组件 `components/cube/DetailCellValue.vue`：
+
+```vue
+<!-- 详情模板只剩一行 -->
+<DetailCellValue :cell="c.cell" :f="c.f" />
+```
+
+组件内按 `cell.kind` 分支，**多出的三种详情专属表现**：
+
+- `html` → `v-html` 渲染原 HTML（列表侧只剥标签）
+- `dict-missing` → `t-tooltip` 包裹的灰字虚线（同列表语义）
+- `empty` → 灰 `-`（与列表 `-` 对齐）
+
+样式随组件搬迁（`scoped` 作用域不能留在父组件，否则子组件类名无规则 → `check-ui-classes` 报悬空类）。
+
+### 10.8 落地检查清单（改这一层时逐条过）
+
+- [ ] `resolveCell` 的**判定顺序**没被打乱（尤其第 1 步空值、第 5 步字典，二者极易被新分支挤后）
+- [ ] 新增 `CellKind` 时：`renderCellView`（列表 vnode）与 `DetailCellValue.vue`（详情模板）**都加了分支**
+- [ ] 新增 `CellKind` 时：组件里的类名**都有对应样式规则**，否则 `check-ui-classes` 判悬空
+- [ ] 详情模板**没有**再长出第二份分支链（只准有 `<DetailCellValue>` 一行）
+- [ ] `buildColumns` 里没有残留 `isImage/isColor/isFile/isIcon/isMapped/isBool` 局部变量（应为 `isLink` + 单源调用）
+- [ ] 改完跑：`vue-tsc --noEmit` → `vite build` → `check-all.mjs <工程绝对路径>/web`
+- [ ] 有真实数据时用浏览器复核：日期不带 `00:00:00`、空日期显示 `-`、外键显示名称、手机号可点

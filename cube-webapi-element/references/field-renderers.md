@@ -157,3 +157,193 @@
 | `Int64` 精度丢失 | 保持字符串，`el-input-number` 关闭时会转 number——ID 类字段不要用数字控件 |
 | 小数位漂移 | `:precision="field.precision ?? 2"` |
 | 时间范围查询 | 后端要 `start,end` 两参数时用 `daterange` + `serializeRangeValue` |
+## 8. 单元格视图模型（列表 / 详情共用单源，2026-12 起）
+
+> **本节回答的问题：**「表单已经成下拉了，为什么列表和详情还显示原始值？」
+> —— 因为 §1 的 `selectFormControl` 回答的是**编辑**用什么控件，「这一格**该长什么样**」是另一个问题，
+> 必须单独有一个纯函数，且列表与详情只准调它。
+
+### 8.1 一次真实事故：三套分支链各自演化
+
+历史上 `ListPage` 的表格插槽是一条 8 段 `v-else-if`（`isEmpty → isBool → isUpload → isMulti → isLongText → 映射 → 文本`），
+`DetailDrawer` 的模板又是一条 **11 段**的独立分支链（`isUpload → isMulti → isDate → isBool → isLongText → …`）。
+两处都不完整，且都在各自进化，于是同一份数据在列表与抽屉里出现两种形态，**且不报任何错**。
+
+`GET /api/People/Employee` 实测（ATTS，`Model.xml` 一个 `itemType` 都没声明）：
+
+| 症状 | 根因 |
+|---|---|
+| `birthDate` 显示 `1985-03-12 00:00:00` | 列表/详情都没有日期形分支，`String(value)` 原样输出 |
+| `leaveDate` 显示 `0001-01-01 00:00:00` | XCode 空 `DateTime` 落 `DateTime.MinValue`，`isEmpty` 只挡 `null/''` |
+| `idCardHash` 整段 64 位 SHA256 铺开 | 没有「摘要」概念，全靠 `show-overflow-tooltip` 掩盖 |
+| `departmentId: 0` 显示裸 `0` | `labelOf` 拿不到字典时返回原值，**且调用方无法知道它没命中** |
+| `mobile` 是不可点的纯文本 | 没有联系方式形分支；`itemType` 缺失时无兜底 |
+
+**结论：形态判定必须抽成纯函数 `resolveCell`，列表与详情都只调它。**
+
+### 8.2 三个类型：`CellKind` / `CellView` / 判定入口
+
+```ts
+export type CellKind =
+  | 'empty' | 'text' | 'password' | 'image' | 'color' | 'file' | 'icon'
+  | 'tags' | 'mapped' | 'dict-missing' | 'bool' | 'date' | 'datetime'
+  | 'duration' | 'number' | 'mail' | 'tel' | 'url' | 'html' | 'link';
+
+export interface CellView {
+  kind: CellKind;   // 形态：决定渲染器出什么元素
+  text: string;     // 主文本：兜底渲染 / tooltip / 导出都取它（tags 为顿号拼接结果）
+  list: string[];   // kind=tags 时逐项映射后的标签
+  raw: unknown;     // 原值，供排序、导出、二次加工
+}
+
+// ★ Element 版签名只有三个参数：本仓没有 useLov()，lovCode 尚未接入运行时
+export function resolveCell(f: DataField, value: unknown, lookups?: LookupMap): CellView
+```
+
+> **与 TDesign 版的差异（有意为之，别对着抄）：** TDesign 版签名为
+> `resolveCell(f, value, lookups?, lovOptions?)`，多一个 `lovOptions`——因为它有 `useLov()`。
+> Element 仓全文只有 `lovCode?: string | null` 一处声明，没有 `useLov` 运行时，
+> **一旦签名多一个永远为空的参数，就会诱导调用方以为「LOV 值集已解决」**。
+> 接入 `useLov` 时改这一个签名即可，两个调用点会一起被类型检查顶出来。
+
+两个消费方（唯一入口，不得旁路）：
+
+| 消费方 | 调用 |
+|---|---|
+| 列表 | `ListPage.vue` → `cellOf(f, v)` → `<DetailCellValue :cell="cellOf(col.field, row[col.prop])" :f="col.field" />` |
+| 详情 | `DetailDrawer.vue` → `cellOf(f)` → `<DetailCellValue :cell="cellOf(f)" :f="f" />` |
+
+两处的 `cellOf` 都只有一行：
+
+```ts
+function cellOf(f: DataField, v: unknown): CellView {
+  return resolveCell(f, v, lookups.value);   // 详情侧传 props.lookups
+}
+```
+
+### 8.3 判定顺序（首个命中即采用，顺序本身是契约）
+
+1. **空值**：`isUnsetValue(value)`（`null`/`''`/`0001-01-01` 前缀）**或** `isEmptyDateValue(value)`（年 ≤ 1901）→ `empty` → 渲染 `—`
+2. **展示型 `itemType`**（看控件，不看值）：`password` → 掩码 `••••••`；`image` → 缩略图；`color` → 色点；`icon` → 字体图标；`file`/`upload` → 下载链接
+3. **富文本**：`rich-text`/`markdown` → `html`（`stripHtml()` 剥标签取纯文本）；`json` → `text`（`JSON.stringify`）
+4. **多值**（`isMultiValue(f)` 或值是数组）→ `multiLabels()` 逐项映射后 `tags`
+5. **字典 / 外键** → 命中 `mapped`；**有源未命中 → `dict-missing`**
+6. **布尔**（`control === 'switch'`）→ `bool`（是/否）
+7. **日期 / 时长**：`datetime` → `formatDateValue(v, true)`；`date` → `formatDateValue(v, false)`；`time` 且 `itemType` 以 `timespan` 开头 → `formatDuration(v)`（**值是秒**），否则 `duration` 直出原串
+8. **联系 / 网址**：`control` 为 `tel`/`email`/`url` 优先；`itemType` 为空时用 `inferSemanticKind(f.name)` 兜底 → `tel` / `mail` / `url`
+9. **数值**：`control === 'number'` 或 `typeName` 在 `NUMERIC_TYPE_NAMES` 内 → `number`，按 `f.scale` 定小数位
+10. **兜底** → `text`（`labelOf(...) || String(value)`）
+
+> **第 1 步必须在第 7 步之前**，否则空日期会被格式化成 `0001-01-01`——这是最容易在重构中被挤后的两处之一（另一处是第 5 步字典）。
+
+### 8.4 ★ `dict-missing`：把「值集缺项」变成可见缺陷
+
+第 5 步刻意把「值没变」拆成两种**语义完全不同**的情况：
+
+- **没有字典源** ⇒ 原值就是真相（`Occupation = "工程师"`），渲染 `text`，正常显示；
+- **有字典源但没命中** ⇒ **脏数据 / 值集不全**，渲染 `dict-missing`：原值 + 灰字虚线下划线 + tooltip「未匹配到字典项」。
+
+判据 `hasOptionSource(f, lookups)`：`map` 非空 / `dictEntries(dataSource)` 非空 / `lovCode` 非空 /
+**映射字段或外键字段能在 `lookups` 里找到非空字典**——任一成立即为「有源」。
+
+> **为什么值得单独一个 kind：** 静默显示原值时，`性别=9` 和「值集还没加载」看起来一样"正常"，
+> 缺项会永远藏在页面里。ATTS 一上此形态**一次暴露 8 处值集缺项**（`身份证件类型=01`、`民族代码=01`…），
+> 全是 `map` 没覆盖到的码值——**退回 `text` 就再也发现不了**。
+
+### 8.5 日期：`isEmptyDateValue` 为什么比 `isUnsetValue` 宽
+
+`isUnsetValue` 只挡 `0001-01-01` **前缀**。但真实库里的「空日期」至少有三种：
+
+| 来源 | 落值 |
+|---|---|
+| XCode `DateTime.MinValue` | `0001-01-01 00:00:00` |
+| 历史 Excel 导入（1900 基准） | `1899-12-30` |
+| 手工清洗过的脏值 | `1900-01-01` |
+
+故 `isEmptyDateValue` 用 **`getFullYear() <= 1901`** 判空，与框架 `ViewHelper.FormatValue` 的 `Year <= 1` 同源，
+刻意放宽 100 年以覆盖上述脏值。`formatDateValue(value, withTime)` 的规则：
+
+- `withTime=false` → `yyyy-MM-dd`
+- `withTime=true` → `yyyy-MM-dd HH:mm:ss`，但**时分均为 `00` 时退化为纯日期**（本身就是日期的列不该被加上无意义的 `00:00:00`）
+- 空值 / 基准日期 → `''`（由 `empty` 渲染成 `—`）
+- 无法解析 → 原样返回字符串（不吞数据）
+
+### 8.6 时长：`TimeSpan` 的值语义是**秒**（反编译实证）
+
+依据框架 `ViewHelper.FormatValue(string itemType, object value, string description)`
+（`NewLife.Cube.dll` 6.17.2026.1202 反编译）：
+
+- `TimeSpan` 前缀 → `TimeSpan.FromSeconds(Utility.ToInt(value, 0))`，**值是秒**，不是毫秒、不是 tick；
+  并按 `description` 含「毫秒 / 分 / 小时」切换单位
+- `Time` 前缀 → 值是**时间戳**：`ToDateTime(ToLong(value)).ToLocalTime()`，`Year <= 1` 返回 `""`
+- `GMK` / `file` / `image` → `<a href="/Cube/Download?id={value}">{value}</a>`
+- `itemType` 为空 → `value.ToString()`
+
+`formatDuration(value)`：秒 → `N天 HH:mm:ss`（`7200` → `02:00:00`，`180000` → `2天 02:00:00`），非数字原样返回。
+
+### 8.7 ★ `itemType` 缺失时的字段名语义兜底（本项目必需）
+
+**ATTS 的 `Model.xml` 一个 `itemType` 都没声明**（`grep -c itemType` = 0），魔方 RCL 自带实体也大多如此——
+`Mobile`/`Email` 只有 `DataType=String`。只认 `itemType` 的话，「组件选择」在缺元数据时会**静默退化为原样输出**。
+
+`inferSemanticKind(name)` 仅在 **`itemType` 为空时**按字段名兜底：
+
+| 字段名匹配 | kind | 例 |
+|---|---|---|
+| `mobile` / `phone` / `tel` / `fax`（可带 `no`/`number`） | `tel` | `Mobile`、`ContactPhone`、`FaxNo` |
+| `email` / `mail`（可带 `address`） | `mail` | `Email`、`MailAddress` |
+| `url` / `homepage` / `website` / `link` | `url` | `Homepage` |
+
+**边界（刻意收窄，不要扩）：**
+- 只兜底**误判无副作用**的三类（多/少一个 `mailto` 链接不影响读数据）；
+- 后缀黑名单 `device|template|config|setting|log|count|time|date`：`MobileDevice`、`EmailTemplate` 不误判；
+- **日期、数值、字典绝不靠字段名猜**——它们已有 `typeName` / `map` / `mapField` / `dataSource` 这些权威依据；
+- `itemType` 一旦显式声明，**一律以 `itemType` 为准**（第 2 步先于第 8 步命中，兜底不覆盖显式声明）。
+
+### 8.8 详情侧：`DetailCellValue.vue`（把 11 段分支链收成一个组件）
+
+`DetailDrawer` 原来是「tab 分支」与「扁平分枝」各写一遍同一套 `v-if` 链，任何新增形态都只能改一处、必定漂移。
+现抽为 `components/cube/DetailCellValue.vue`，模板只剩一行：
+
+```vue
+<el-descriptions-item v-for="f in g.fields" :key="f.name" :label="f.displayName || f.name">
+  <DetailCellValue :cell="cellOf(f)" :f="f" />
+  <div v-if="hint(f)" class="cube-detail__hint">{{ hint(f) }}</div>
+</el-descriptions-item>
+```
+
+组件按 `cell.kind` 分支，**详情专属的三处表现**：
+
+| kind | 详情渲染 | 列表渲染 |
+|---|---|---|
+| `html` | 纯文本（同列表；Element 仓未引 `v-html`，避免 XSS 面） | 纯文本 |
+| `dict-missing` | `el-tooltip` + `.cube-cell__dict-missing` 灰字虚线下划线 | 同一类名（全局 `page.css`） |
+| `empty` | 灰 `—` | 灰 `—` |
+
+**样式归属（踩过的坑）：** `cube-cell--muted` / `cube-cell__tags` / `cube-cell__image` / `cube-cell__color` /
+`cube-cell__color-dot` 这些是 `assets/core/styles/page.css` 里的**全局类**，子组件直接引用即可，
+**不要**搬进 `<style scoped>` 复制一遍。只有新造的 `.dc-image` / `.dc-richtext` / `.cube-cell__dict-missing`
+写在组件自己的 `<style scoped>` 里——否则 `check-ui-classes` 会判悬空类（类名无对应规则）。
+
+### 8.9 列表侧的两个细节（`el-table` 与 TDesign `table` 不一样）
+
+1. **`show-overflow-tooltip` 要与形态联动**：
+   `:show-overflow-tooltip="col.control !== 'switch' && !isMulti(col.field)"`。
+   `switch` 与多值（`tags`）本身不换行也不该出省略号 tooltip，否则鼠标悬停会飘出一个重复内容的黑框。
+2. **列宽由 `buildColumns` 的 `control` 决定，不由 `kind` 决定**：
+   `datetime` 168 / `date` 120 / `time` 100 / `number` 120 / `switch` 88 / `color|icon|image` 96，
+   长文本（`textarea`/`rich-text`/`markdown`/`json`）给 `minWidth: 220`，其余 `minWidth: 110~140`。
+   **`buildColumns` 不用改**——`kind` 是运行时按**值**算的（同一列可能既有空值又有日期），
+   拿它定列宽会导致同一列宽随数据跳动。
+
+### 8.10 落地检查清单（动这一层时逐条过）
+
+- [ ] `resolveCell` 的**判定顺序**没被打乱（尤其第 1 步空值、第 5 步字典，二者最易被新分支挤后）
+- [ ] 新增 `CellKind` 时，`DetailCellValue.vue` **加了对应分支**（列表与详情共用这一个组件，加一次即两处生效）
+- [ ] 新增 `CellKind` 时，用到的类名**都有样式规则**（全局 `page.css` 或组件 `scoped` 之一），否则 `check-ui-classes` 判悬空
+- [ ] `DetailDrawer` 模板里**没有**再长出第二份分支链，只剩 `<DetailCellValue>` 一行
+- [ ] `ListPage` 里**没有**残留 `display()` / `isEmpty()` / `labelOf` / `multiLabels` 的本地调用（应只剩 `cellOf`）
+- [ ] `dict-missing` **不许**退回 `text`（否则值集缺项重新隐形）
+- [ ] 判空阈值仍是 `year <= 1901`，没有为了「看起来正常」改成精确匹配 `0001-01-01`
+- [ ] 改完跑：`vue-tsc --noEmit` → `vite build` → `check-all.mjs "<工程绝对路径>/web"`
+- [ ] 有真实数据时浏览器复核：日期不带 `00:00:00`、空日期显示 `—`、外键显示名称、手机号可点、缺项灰字虚线

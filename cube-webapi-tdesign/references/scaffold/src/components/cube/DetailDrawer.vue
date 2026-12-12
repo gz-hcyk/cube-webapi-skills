@@ -6,32 +6,8 @@
         <t-descriptions :column="1" bordered>
           <template v-for="c in g.cells" :key="c.name">
             <t-descriptions-item :label="c.label">
-              <!-- 字段回显分支链（内联自原 DetailContent 组件）：图像 / 颜色 / 文件 / 图标 /
-                   多值标签 / 映射名称 / 布尔 / 兜底文本；映射字段一律回显名称，绝不显示原始 ID。 -->
-              <t-image
-                v-if="c.kind === 'image'"
-                :src="c.text"
-                fit="contain"
-                class="dc-image"
-                @click="openImage(c.f)"
-              />
-              <span v-else-if="c.kind === 'color'" class="color-swatch">
-                <i class="swatch" :style="{ background: c.text || 'transparent' }"></i>
-                {{ c.text || '-' }}
-              </span>
-              <t-link v-else-if="c.kind === 'file'" :href="c.text || undefined" target="_blank" hover="color">
-                {{ c.text ? $t('下载/查看') : '-' }}
-              </t-link>
-              <span v-else-if="c.kind === 'icon'">
-                <t-icon v-if="c.text" :name="c.text" class="dc-icon" />
-                <span v-else>-</span>
-              </span>
-              <span v-else-if="c.kind === 'tags'" class="tag-group">
-                <t-tag v-for="(lb, i) in c.list" :key="i" theme="primary" variant="light">{{ lb }}</t-tag>
-              </span>
-              <span v-else-if="c.kind === 'mapped'">{{ c.text }}</span>
-              <t-tag v-else-if="c.kind === 'bool'" :theme="c.text === $t('是') ? 'success' : 'default'">{{ c.text }}</t-tag>
-              <span v-else>{{ c.text }}</span>
+              <!-- 字段回显：形态由 resolveCell 判定（与列表同源），本处只按 kind 交给 DetailCellValue 选控件 -->
+              <DetailCellValue :cell="c.cell" :f="c.f" />
             </t-descriptions-item>
           </template>
         </t-descriptions>
@@ -41,30 +17,7 @@
     <t-descriptions v-else :column="1" bordered>
       <template v-for="c in flatCells" :key="c.name">
         <t-descriptions-item :label="c.label">
-          <t-image
-            v-if="c.kind === 'image'"
-            :src="c.text"
-            fit="contain"
-            class="dc-image"
-            @click="openImage(c.f)"
-          />
-          <span v-else-if="c.kind === 'color'" class="color-swatch">
-            <i class="swatch" :style="{ background: c.text || 'transparent' }"></i>
-            {{ c.text || '-' }}
-          </span>
-          <t-link v-else-if="c.kind === 'file'" :href="c.text || undefined" target="_blank" hover="color">
-            {{ c.text ? $t('下载/查看') : '-' }}
-          </t-link>
-          <span v-else-if="c.kind === 'icon'">
-            <t-icon v-if="c.text" :name="c.text" class="dc-icon" />
-            <span v-else>-</span>
-          </span>
-          <span v-else-if="c.kind === 'tags'" class="tag-group">
-            <t-tag v-for="(lb, i) in c.list" :key="i" theme="primary" variant="light">{{ lb }}</t-tag>
-          </span>
-          <span v-else-if="c.kind === 'mapped'">{{ c.text }}</span>
-          <t-tag v-else-if="c.kind === 'bool'" :theme="c.text === $t('是') ? 'success' : 'default'">{{ c.text }}</t-tag>
-          <span v-else>{{ c.text }}</span>
+          <DetailCellValue :cell="c.cell" :f="c.f" />
         </t-descriptions-item>
       </template>
     </t-descriptions>
@@ -80,15 +33,12 @@ import { computed, ref, watch } from 'vue';
 import {
   DEFAULT_CATEGORY,
   groupDataFieldsByCategory,
-  isEnumType,
-  isForeignRef,
-  isMappedField,
-  isMultiValue,
-  labelOf,
-  selectFormControl,
+  resolveCell,
+  type CellView,
   type LookupMap,
 } from '../../api/fieldRender';
 import { camel, useEntityResource, type DataField, type PageSchema } from '../../api/useEntityResource';
+import DetailCellValue from './DetailCellValue.vue';
 
 const props = defineProps<{
   area: string;
@@ -111,8 +61,7 @@ const data = ref<Record<string, any>>({});
 // 详情字段遍历原始 DataField[]（而非 buildFormItems 输出），确保 labelOf 能读到 map/dataSource/primaryKey
 const fields = computed<DataField[]>(() => (props.schema?.detail ?? []).filter((f) => !f.primaryKey));
 
-/** 详情单元格渲染方式（分支链由 cellOf 决策，模板按 kind 选控件） */
-type CellKind = 'image' | 'color' | 'file' | 'icon' | 'tags' | 'mapped' | 'bool' | 'text';
+/** 详情单元格：字段元数据 + 共用视图模型（形态判定不在本文件，见 resolveCell） */
 interface DetailCell {
   /** 字段名（与原始 DataField.name 一致，作 v-for key） */
   name: string;
@@ -120,54 +69,27 @@ interface DetailCell {
   label: string;
   /** 原始字段元数据（图像点击放大等回调需要） */
   f: DataField;
-  kind: CellKind;
-  /** 单值文本：image=src / color=色值 / file=URL / icon=图标名 / mapped=映射名 / bool=是|否 / text=原文 */
-  text: string;
-  /** kind=tags 时的映射后标签列表 */
-  list: string[];
+  /** ★ 与列表页完全相同的视图模型（CellView，来自 resolveCell） */
+  cell: CellView;
 }
 
 /**
- * 单字段 → 单元格视图模型。判定顺序与渲染分支链严格一致：
- * itemType(image/color/file/icon) → 多值标签 → 映射字段（外键 / 枚举 / map / dataSource） → 布尔 → 兜底文本。
- * 映射字段一律经 labelOf 回显名称，绝不显示原始 ID。
+ * 单字段 → 单元格视图模型。
+ *
+ * ★ 这里**不再有任何分支链**：形态判定（空值/日期/数值/字典/多值/富文本/联系方式…）
+ * 全部委托给 `resolveCell`，与列表页 `buildColumns` 共用同一套判定。
+ * 历史教训：本文件原先自己写了一套「itemType → 多值 → 映射 → 布尔 → 文本」的判定，
+ * 缺少日期/数值/富文本/联系方式分支，于是详情里日期带 `00:00:00`、空日期显示
+ * `0001-01-01 00:00:00`、64 位摘要整段铺开、手机号不可点拨——「表单选了组件，
+ * 详情却回显原始值」正是这样产生的。
  */
 function cellOf(f: DataField): DetailCell {
-  const raw = data.value?.[camel(f.name)];
-  const itemType = (f.itemType ?? '').toString().trim().toLowerCase();
-  const cell: DetailCell = {
+  return {
     name: f.name,
     label: f.displayName ?? f.name,
     f,
-    kind: 'text',
-    text: raw == null ? '-' : String(raw),
-    list: [],
+    cell: resolveCell(f, data.value?.[camel(f.name)], props.lookups, props.lovOptions),
   };
-  if (itemType === 'image') return { ...cell, kind: 'image', text: String(raw ?? '') };
-  if (itemType === 'color') return { ...cell, kind: 'color', text: String(raw ?? '') };
-  if (itemType === 'file') return { ...cell, kind: 'file', text: String(raw ?? '') };
-  if (itemType === 'icon') return { ...cell, kind: 'icon', text: String(raw ?? '') };
-  // 多值外键（xxxIDs / 映射自 RoleIds，值形如 "1,3,5"）→ 拆成标签逐个回显名称
-  if (isMultiValue(f)) {
-    if (raw == null || raw === '') return cell;
-    const parts = String(raw)
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (parts.length) {
-      return {
-        ...cell,
-        kind: 'tags',
-        list: parts.map((p) => String(labelOf(f, p, props.lookups, props.lovOptions))),
-      };
-    }
-  }
-  // 映射字段：mapField / map / dataSource / 外键 / 枚举类型名 → 回显映射名称
-  if (isMappedField(f) || !!f.map || !!f.dataSource || isForeignRef(f) || isEnumType(f)) {
-    return { ...cell, kind: 'mapped', text: String(labelOf(f, raw, props.lookups, props.lovOptions) ?? '-') };
-  }
-  if (selectFormControl(f) === 'switch') return { ...cell, kind: 'bool', text: raw ? '是' : '否' };
-  return cell;
 }
 
 // 按 category 分组成 tab（空 category → DEFAULT_CATEGORY「基础设置」组，排在最前），每组预计算单元格
@@ -194,12 +116,9 @@ watch(
 );
 
 /**
- * 点击图片新窗口打开大图（image 字段回显由上方分支链负责；此回调供其调用）
+ * 点击图片新窗口打开大图 —— 已迁入 DetailCellValue（图像形态与回显同处一地，
+ * 免得「谁负责 image」在父子组件之间来回找）。
  */
-function openImage(f: DataField) {
-  const v = data.value[camel(f.name)];
-  if (v) window.open(String(v), '_blank');
-}
 
 watch(
   () => [props.visible, props.id, props.row],
@@ -227,35 +146,6 @@ watch(
 
 <style scoped>
 /* 详情分类 tab 容器与表单/配置页统一（.cube-category-tabs 在 tokens.css 全局定义） */
-/* 图像字段：缩略图展示，点击新窗口打开大图 */
-.dc-image {
-  max-width: 200px;
-  max-height: 160px;
-  border-radius: 4px;
-  cursor: zoom-in;
-  display: block;
-}
-/* 图标字段：放大到 20px 便于辨认 */
-.dc-icon {
-  font-size: 20px;
-}
-/* 多值外键（RoleIds 等）在详情里以标签组回显 */
-.tag-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-/* 颜色字段：色块 + 色值 */
-.color-swatch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.color-swatch .swatch {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
-  border: 1px solid var(--td-component-border);
-}
+/* 单元格各形态（图像/色块/标签/富文本/字典未命中…）的样式随组件迁移到 DetailCellValue.vue，
+   避免「样式留在父、结构搬到子」后 scoped 作用域失配。 */
 </style>
