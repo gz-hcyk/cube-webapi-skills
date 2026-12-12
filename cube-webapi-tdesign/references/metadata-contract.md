@@ -78,6 +78,21 @@ interface ApiListEnvelope<T> extends ApiEnvelope<T[]> {
 > **关键**：`GetPage` 只返回 **schema（字段定义）**，不含行数据。行数据由 `Index()`（`GET /api/{area}/{controller}`）单独拉取。
 > 前端推荐：进入页面先 `GetPage` 取 schema（可缓存到路由级），再 `Index` 取数据。
 
+> ### ★ `data.entity.primaryKey` —— 主键名的唯一权威（2026-12-12 实测）
+>
+> `Meta` / `GetPage` 响应的 `data` 下除五段视图外还有 `entity` 段，其中 `primaryKey` 是**后端原始字段名**（`ID` / `EmpId` / `StuNo`），这是排序、行键、单条读写共用的主键名来源。
+>
+> | 用途 | 取值方式 | 注意 |
+> |---|---|---|
+> | 排序参数 `sort=` | **原名** `entity.primaryKey`（如 `EmpId`） | 不要 camel |
+> | 表格 `row-key` / `getRowKey()` | `camel(primaryKey)`（如 `empId`） | 行键已被 `normalizeRows` 归一为 camelCase |
+> | 单条读写 id | `getRowKey(row, camel(primaryKey))` | 见 §2 的 PUT/DELETE 契约 |
+>
+> **禁止硬编码 `'ID'`**：业务主键实体（`Employee.EmpId`、`Student.StuNo`）没有 `ID` 列。`sort=ID` 打到这类控制器 → 后端 `code=500「不包含排序字段[ID]」`，但 **HTTP 依然是 200**，前端按「无数据」渲染 —— 极容易被误判成「后端没数据」。
+> **回退链**：`entity.primaryKey` → 五段视图里 `primaryKey === true` 的 `f.name` → 都没有就**放弃**（不要猜 `id`）。落地 `useEntityResource.pickPrimaryKey()`。
+>
+> ⚠️ `entity` 段**不是所有部署都有**：`ConfigController` 的 `Meta` 有 `entity`、实体控制器的 `GetPage` 也有，但自定义精简 DTO 可能整段缺失 —— 故必须有字段级回退。
+
 ## 4. DataField —— 字段描述符（驱动动态表格/表单）
 
 `GetFields` / `GetPage` 中的每一项都是一个字段描述符，序列化后（camelCase）典型结构：

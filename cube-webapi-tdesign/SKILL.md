@@ -76,6 +76,16 @@ description: "为 NewLife.Cube 魔方 WebApi 后端生成 TDesign Vue Next 前�
   违反判定：同级出现 ≥2 个展开分组、或代码里出现 `:accordion` → 不合格。
 - 例外：dashboard 及其品牌入口可内置。违反 M1=前端手工 push 菜单、违反 M2=前端硬补页面入口、违反 M3=无 dashboard 或品牌不跳转、违反 M4=一级菜单无图标且前端未补、违反 M5=同级多分组同时展开或误用 `accordion`。
 
+> ### ★ M1 的下游契约：业务名称只能从菜单表取，且必须容忍「菜单晚到」
+>
+> M1 说了「唯一权威是菜单树」，还差两件事才算完整：
+>
+> **① 取名单一入口 `entityTitleOf(area, controller)`**（`api/menuTitles.ts`）。页面标题、面包屑、多标签标签文字、Db 卡片标题、AI 面板 contextLabel **一律走它**，禁止各自拼 `${area} / ${controller}`。拼接写法的两个具体后果（实测）：`Lov` 这种一级控制器会产出 `" / Lov"`（区名段为空的前导斜杠），以及整个名称退化成内部路由名，直接把 `Admin/User` 这类内部标识暴露给用户。
+>
+> **② 菜单树是异步的，而快照类消费方只算一次**。面包屑是 `computed`（依赖 `titles` / `areaTitles`），菜单到了会自动重算；**多标签不是**——它的文字在 `route.fullPath` 变化时算一次并写进 `sessionStorage`。首屏直接打开深链时菜单往往还没到，于是把控制器名（甚至 `" / Lov"`）固化进标签，之后再切页也不纠正，`sessionStorage` 还让这个错标题跨刷新存活。
+> 落地：`menuTitles` 导出**响应式版本号 `menuVersion`**（`registerMenuTitles` 写入后自增）+ `useMenuVersion()`；`TabBar` `watch(menuVersion)` 重算全部标签文字并回写 `sessionStorage`——**只改文字，不动顺序与活动态**，避免打断用户操作。
+> ⇒ 新增任何「路由变化时算一次并缓存」的消费方，都必须一并订阅 `menuVersion`，否则时序缺陷会重演。
+
 ## 铁律：唯一 HTTP 层（不可违反）
 
 - **H1** 一个前端工程只允许**一套** axios 实例：`assets/core/api/http.ts` → `src/api/http.ts`，令牌读写统一走 `assets/core/api/token.ts` → `src/api/token.ts`（localStorage 键 `assets_token`）。组件一律 `import { getApi, getRaw, postApi, ... } from '@/api/http'`，**禁止**并存第二套实例、第二套令牌键名（历史遗留 `api.ts` 用 `cube_token`，已删除）。
@@ -511,7 +521,16 @@ stylelint.config.js   package-lock.json          ← 工具链配置文件；缺
 
 - `useEntityResource.ts`：封装 `GetPage`(schema)/`Index`(数据)/CRUD；`normalizeRows` 行键归一到 camelCase；`getById` 候选链 `/Detail?id=`→`/Get?id=`→`?id=`→`/{id}`（**单条接口 id 在 query**）；`update` 走 `PUT /{base}`（主键在 body）、`remove` 走 `DELETE /{base}?id=xxx`（id 在 query，**不放 URL path** → 405）；`isTree`；`loadAll`（树形取全量）。
 - `fieldRender.ts`：`controlOf`/`selectFormControl`/`selectListComponent`（选型）、`isMappedField`/`isMapDictField`/`parseMapSource`（mapField 双语义）、`dictEntries`/`toOptions`/`RESERVED_PARAMS`（字典双形态/保留字）、`labelOf`/`resolveOptions`（回显/选项）、`isTreeSchema`/`buildTree`、`buildColumns`（**只由 fields 生成，字典经 `getLookups()` 渲染时读取** → 列引用稳定）、`buildFormItems`/`buildFormRules`/`groupFormItemsByCategory`、`serializeRangeValue`/`deserializeMultiValue` 等。
-- `useLookups.ts`：约定式外键字典（`xxxID` → 同 area 同名控制器 Index；404 自动回退 `Cube` area；`LOOKUP_ALIASES` 修名实不符，`{category:'Blog/ProductCategory'}`）；排除审计字段 `createUserID/updateUserID`。
+- `useLookups.ts`：约定式外键字典（`xxxID` → 同 area 同名控制器 Index；404 自动回退 `Cube` area；`LOOKUP_ALIASES` 修名实不符，`{category:'Blog/ProductCategory'}`）；排除审计字段 `createUserID/updateUserID`。**字典串字段（`isMapDictField`）必须在 `lovCode` 判定之前排除**——否则会拿 `1=是,0=否` 当控制器名去探测（G28）。
+
+> ### ★ 主键名是元数据，不是常量（2026-12-12 实测，`b5f7d45`）
+>
+> 排序参数 `sort=`、`row-key`、`getById/update/remove` 的 id 全部依赖「主键叫什么」。**禁止硬编码 `'ID'`**：业务主键实体（`Employee.EmpId`、`Student.StuNo`）根本没有 `ID` 列。
+>
+> - **权威来源唯一**：`Meta`/`GetPage` 响应的 `data.entity.primaryKey`（后端原始名，如 `EmpId`）→ 回退到五段视图里 `primaryKey === true` 的 `f.name`。两者都取不到就放弃，**不要猜 `id`**。
+> - **落地**：`normalizeSchema` 的三条 return 分支都返回 `primaryKey`（`pickPrimaryKey`）；`ListPage` 据此派生 `pkName`（**原名**，直接喂 `sort=`）与 `pkKey = camel(pkName)`（**行内键**，喂 `:row-key`）。两侧大小写不同，混用必失效。
+> - `getRowKey(row, pkKey)` 只按该键精确取 + 大小写兜底，**不保留 `'id'` 兜底**——留着会让「取不到主键」静默降级成 `null`，行 id 全空，勾选/编辑/删除一起失效，且不报错。
+> - **误用的症状最误导人**：`sort=ID` 打到没有 `ID` 字段的控制器 → 后端返回 `code=500「不包含排序字段[ID]」`，但 **HTTP 状态仍是 200**。前端按「无数据」渲染，看起来像「后端没数据」。
 
 ### 4.5 落地基类页面组件
 
@@ -554,7 +573,7 @@ stylelint.config.js   package-lock.json          ← 工具链配置文件；缺
 
 **提交/回填键名（关键契约）**：映射字段（`mapField` 非空）表单键**必须用原始列名**（`RoleName(mapField=RoleID)` → `roleID`）——映射字段是虚拟属性，按自身名提交被后端静默忽略 → 外键存不进。统一走 `fieldRender.formItemName(f)`（防键漂移），编辑回填依赖同一键 + camelCase 行。
 
-**枚举/映射源解析顺序**（列表显名与表单下拉共用）：① `field.dataSource`（**Cube 6.15.2026.901 实测的枚举字典通道**，键为数值字符串、值为中文 Description）→ ② `field.map`（少数变体）→ ③ `mapField` 字典串（仅旧变体；6.15 的 `mapField` 只承载外键字段名）→ ④ `lookups[基名]`（外键实体 Index）。四者皆空按页面策略隐藏。
+**枚举/映射源解析顺序**（列表显名与表单下拉共用）：① `field.dataSource`（**字典/枚举的唯一正确通道**，键为数值字符串、值为中文 Description）→ ② `field.map`（少数变体）→ ③ `mapField` 字典串（**仅读取兼容旧数据**；6.15 起 `mapField` 只承载外键字段名，**新数据严禁再往这里写字典**，见 §4.8.1.1）→ ④ `lookups[基名]`（外键实体 Index）。四者皆空按页面策略隐藏。
 
 > **6.15 已推翻的旧结论（2026-09 实测，务必按新版写代码）**：
 > ① 枚举字典**不用** `mapField`，走独立的 **`dataSource`**（26 实体 17 枚举类型 105 处全覆盖、缺口 0）；读 `field.map` 或只认 `mapField` 字典串都会把枚举渲染成原始 Int32。
@@ -845,11 +864,28 @@ export function usePerms() {
 - **FormDialog 打开竞态（通用 bug，必防）**：打开弹窗瞬间 `props.items` 常随后端 schema 异步到达——若此时 `buildModel()` 空跑，`model` 为空壳，全部必填字段误报「请填写xx」且控件无默认值。修法双保险：`watch(visible)` 内轮询等待 `formItems.value.length`（≤8s）再 buildModel；再加 `watch(formItems)` 兜底——`visible && items 就绪 && model 为空` 时补建一次。
 - **script setup 组件 import 必须置于文件顶部**：写在 `const xxx = defineAsyncComponent(...)` 之后会导致 `Failed to resolve component: xxx`（组件解析不到、模板渲染为空元素）。
 - **`@submit` 勿加 `.prevent`**（TDesign form 内部已阻止，回调参数是 `{validateResult,firstError,e}` 对象，`.prevent` 会 `e.preventDefault is not a function`）。
+- ★ **`.stop` / `.prevent` 只能加在原生元素上，不能加在 TDesign 组件的自定义事件上**（2026-12-12 实测，同一机理已踩两次）。Vue 的事件修饰符直接操作事件对象——`.stop` 调 `arg.stopPropagation()`、`.prevent` 调 `arg.preventDefault()`。当宿主是组件且该事件是**框架自定义**的，回调首参不是原生 event，这些方法根本不存在 → **抛 TypeError**，**你自己那个处理器一次都没执行**，事件继续冒泡。
+  - 两个已复现的实例：`<t-form @submit.prevent>`（回调 `{validateResult,firstError,e}`）与 `<t-icon @click.stop>`（回调 `{e}`，见 `tdesign-icons-vue-next/esm/components/close.js`）。后者表现为「点 Tab 的 X 没关掉，反而又跳到同一个标签」——`close()` 从未运行，click 冒泡到父级 `go(t)`。
+  - **判别法**：查该组件该事件的 `emit` 签名，首参是 `MouseEvent` 才是原生事件；是对象包装就不是。**通用修法**：把事件绑到包一层的**原生元素**上（`<span @click.stop>` 包 `<t-icon>`，图标降级为纯视觉），而不是在组件上硬挂修饰符。
+  - ⚠️ **这类失败是静默的**：`TypeError` 打在自己处理器之前，控制台只有一行异常，功能层看不出「没绑定」。断言要验「处理器**确实执行**」，不能只验「界面没报错」。同理禁止用 `@click.stop` 去修「组件内点击冒泡」——先确认真实事件形态。
 - 统计行：`Index` 信封 `stat` 字段在表格下方展示。
 
 ### 4.13.1 ListPage 扩展点
 
 `assets/core/components/cube/ListPage.vue` 内置三个零代码扩展点：`rowActions`（行操作按钮，如「测试连接」）、`cellRenders`（`Record<camelCase字段名, (h,params)=>VNode>` 自定义列渲染，语义化 `t-tag` 状态）、`@saved`（保存后冒泡刷新父页统计）。业务页**无需改 ListPage 源码**。
+
+### 4.13.2 列表排序不变式（所有重载路径共用同一入口）
+
+**症状**：首屏顺序与「点第 2 页再回第 1 页」不一致，回第 1 页的数据和首次加载不同。
+
+**根因**：`loadData()` 有五条触发路径（首屏 `init` / 翻页 `onPageChange` / 搜索 `onSearch` / 增删改后 `reloadAfterMutation` / 清空表重载），任意一条与其余几条传的 `sort` 参数不同，就会出现「同一页、不同顺序」。这类缺陷不在某一条路径上，而在**路径之间的不一致**。
+
+**不变式（落地为 `effectiveSortParams()`）**：
+- **前端不得自行决定默认排序**。各控制器在 `SearchData` 里各写各的（`LogController` 用 `ID.Desc()`、`AreaController` 用 `ID.Asc()`、`LovController` 用 `OrderBy(LovCode)`，基类才在 `OrderByKey && Sort 空` 时补整型主键降序）——**前端复刻不出来**，硬塞 `sort=` 等于覆盖控制器策略，两侧迟早分叉。
+- 所以只有**用户点表头**时才记 `sortState = { sort, desc }`；否则 `null`。
+- `effectiveSortParams()` 在 `null` 时返回 **`undefined`**（不是 `{sort:undefined}`），让参数彻底不出现；五条路径**一律**拼它，不留例外。
+- 第三次点同一表头 TDesign 回传 `sortBy` 为空 → 置回 `null` → 自动回到后端默认排序，不做特判。
+- **验收判据**：翻页请求的 query 与首屏**逐键相同**（除 `pageIndex`）；`sort=` 只在用户点过表头后出现。
 
 ### 4.14 设计令牌与主题（TDesign 变量覆盖）
 
@@ -1152,11 +1188,11 @@ MVC ↔ 前端对应：`List.cshtml`→`ListPage`；`_List_Navbar/_Search/_Toolb
 
 ## 六、常见陷阱（高频精选 + 全量排障入口）
 
-> **全量 96+ 条陷阱（含症状→根因→修复→assets 指针）已外移至 `references/troubleshooting.md`，按 9 组分类**：G1 后端契约/权限 / G2 请求层与代理 / G3 字段映射选型 / G4 列表表格渲染 / G5 树形 / G6 表单校验控件 / G7 登录会话外壳 / G8 前端工程 / G9 Lov+CDP 验收。**异常先查该文件**（组目录定位 → 读条目），**另有 G10~G23 为后续实测追加的独立条目**（配置体系 / 生成器行为 / 外键字典 / 菜单导航 / 骨架与演示页之辨 / 资产回补 / 同源故障 / 建站缺步 / caret 版本漂移 / **验收判据陷阱** / **角色授权表格三连坑（0 掩码·嵌套树·数据源）** / **回填多选 null 首帧崩溃** / **控件链 v-if 兜底双控件** / **本地 DLL 取 MVC 原版视图**），以下仅保留最高频行为警示：
+> **全量 96+ 条陷阱（含症状→根因→修复→assets 指针）已外移至 `references/troubleshooting.md`，按 9 组分类**：G1 后端契约/权限 / G2 请求层与代理 / G3 字段映射选型 / G4 列表表格渲染 / G5 树形 / G6 表单校验控件 / G7 登录会话外壳 / G8 前端工程 / G9 Lov+CDP 验收。**异常先查该文件**（组目录定位 → 读条目），**另有 G10~G30 为后续实测追加的独立条目**（配置体系 / 生成器行为 / 外键字典 / 菜单导航 / 骨架与演示页之辨 / 资产回补 / 同源故障 / 建站缺步 / caret 版本漂移 / **验收判据陷阱** / **角色授权表格三连坑（0 掩码·嵌套树·数据源）** / **回填多选 null 首帧崩溃** / **控件链 v-if 兜底双控件** / **本地 DLL 取 MVC 原版视图** / **AI 助手四类静默失效** / **审计字段跑进表单** / **ConfigView 空白与存不上（`GetFields`→`Meta`、PUT 整对象）** / **字典串写进 `mapField` 打坏实体行** / **五条重载路径排序不一致** / **`.stop` 遇上 TDesign 自定义事件**），以下仅保留最高频行为警示：
 
 1. **「源码改对了错误照旧」→ 先怀疑 stale 构建产物（第一名）**：改契约/登录类代码后四步闭环——① `npm run build` 退出码 0；② `grep dist/assets/index-*.js` 确认新关键字**存在**、旧 bug 关键字**消失**（如应见 `category:0` 且无 `category:""`）；③ 浏览器硬刷新；④ dev 模式重启会话。最快判定：node 直接跑 `normToken` 喂真实 JSON。
 2. **登录契约**：SPA 用 `POST /Auth/Login`（非 `/Admin/User/Login`）、`username` 非 `userName`、`category` 传枚举整数（`''`/`'Password'` → `code:-2`）、令牌 snake_case 走 `normToken` 三向兜底、`LoginConfig.oAuth` 大写 A。真实 HTTP 响应是字段名唯一权威。
-3. **`mapField` 双语义 + 表单只下发虚拟映射字段**：字典源在 `mapField` 不在 `field.map`；`mapField` 纯标识符一律判映射字段（目标不必在字段集）；提交键用真实列名（§4.8/4.8.1）。
+3. **`mapField` 双语义 + 表单只下发虚拟映射字段**：★ **字典/枚举走 `dataSource`，`mapField` 只放原始字段名**（§4.8.1.1 红线，字典串写进 `mapField` 会污染实体行、列表整片空白 → G28）；`mapField` 纯标识符一律判映射字段（目标不必在字段集）；提交键用真实列名（§4.8/4.8.1）。
 4. **405 = 主键放 URL path**：改 `PUT /{base}`（body 带主键）、删 `DELETE /{base}?id=xxx`；**双 `/api` 前缀 → 404**（路径不再写 `/api`）。
 5. **树形三连**：`t-enhanced-table`（t-table 不支持）+ `:tree` 传对象 + `loadAll` 全量构建；判定聚合全部字段组、认 `mapField=ParentID`。
 6. **字段命名归一**：★ 实测（2026-09-13）后端**响应键名已是 camelCase**（`displayName`/`typeName`/`categoryName`/`parentID`），行数据无需再 camelize；但**字段名这个值本身**仍是 PascalCase（`f.name==='CategoryName'`、`f.mapField==='CategoryID'`）。`camel/normalizeRows` 保留为幂等兜底（`ID→id`、`ParentID→parentID`）；★ **两端点别混用（详见 §4.4 首表）：`GetPage`=元数据、`GET /api/{area}/{ctrl}`=数据行**——`GetPage` 的 `data.list` 是**列定义数组**（`data.list.length` = 列数，非行数），行数据只在**无 action 段**的 `GET /api/{area}/{ctrl}` 的 `data:[rows]`；`extractListPayload` 只从 `rows/page.rows/Page.Rows/data` 取行、**不读 `list` 键**。

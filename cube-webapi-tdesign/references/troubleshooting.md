@@ -1180,3 +1180,131 @@ if (isMapDictField(f)) return false;  // 字典串不是外键：选项已内含
 - 「`Meta` 里字典看着是对的」**不能证明没问题**：`mapField` 塞字典串时 `Meta` 也确实是下拉，正是这一点让人误判成「已经好了」。必须再抓一次**实体数据接口**。
 - `DataSource` / `MapProvider` / `ValueField` 三者别混：`DataSource` = 多选数据源（字典），`MapProvider` = 映射提供者（`[JsonIgnore]` 不下发），`ValueField` = 列表取值重定向。
 - 判别函数不要自己写正则：用 `isMapDictField` / `isMappedField`，否则 `RoleNames`（复数外键）与字典串的边界会再次判错。
+
+## G29 ★★★ 列表页首屏与翻页顺序不一致：五条重载路径各传各的排序参数（2026-12-12 ATTS 实测修复，`17672fd`）
+
+**症状**
+
+首屏加载的顺序，与「点第 2 页再回第 1 页」看到的第 1 页顺序**不同**；刷新又变回首屏那套。用户观感是「数据在乱跳」，但接口一直 200、条数也对。
+
+**根因：不是某一条路径错了，而是路径之间不一致**
+
+`ListPage` 里能触发 `loadData` 的地方有五处，历史上各写各的：
+
+| 触发路径 | 修复前实际下发 |
+|---|---|
+| 首屏 `init` | `{ sort:'ID', desc:false }`（硬编码默认） |
+| 翻页 `onPageChange` | 只在父组件拼 `pageIndex/pageSize`，**不带 sort** |
+| 搜索 `onSearch` | 带搜索参数，**不带 sort** |
+| 增删改后 `reloadAfterMutation` | 不带 sort |
+| 清空表后重载 | 不带 sort |
+
+于是「带 sort」和「不带 sort」两套并存：首屏走 `sort=ID&desc=false`，翻页回第 1 页走后端默认（`SearchData` 在 `OrderByKey && Sort 空` 时补整型主键 **降序**）——**方向相反**，看起来就是数据换了顺序。
+
+**关键判断：前端不该复刻后端默认排序**（第一版方案在此被自我否决）
+
+最初想让前端「算出和后端一样的默认」再显式下发，查源码后发现做不到：基类 `ReadOnlyEntityController2.cs:118` 的默认只在 `OrderByKey && Sort 空 && OrderBy 空` 时生效，而**各控制器普遍覆写**——`LogController` 用 `ID.Desc()`、`AreaController` 用 `ID.Asc()`、`LovController` 用 `OrderBy(LovCode)`。前端没有可靠途径知道某个控制器最终按什么排。
+
+⇒ 正确方向是**前端不干预**：默认排序完全交给后端，前端只在用户点表头时传 `sort`。
+
+**修法：单一入口 `effectiveSortParams()`**
+
+```ts
+// 仅用户显式排序后才非 null；第三次点同一表头 TDesign 回传空 sortBy → 置回 null
+const sortState = ref<{ sort: string; desc: boolean } | null>(null);
+
+function effectiveSortParams(): Record<string, unknown> | undefined {
+  return sortState.value
+    ? { sort: sortState.value.sort, desc: sortState.value.desc }
+    : undefined;   // ★ 返回 undefined，让参数彻底不出现
+}
+```
+
+五条路径**一律**改成 `res.loadData(...{ ...params, ...effectiveSortParams() })` 或 `res.loadData(effectiveSortParams())`，不留例外。同时删掉已成死代码的 `orderByKey` computed（它的原用途就是「据此拼默认 sort」，正是要废掉的东西）。
+
+**为什么返回 `undefined` 而不是空对象/空串**：`{ sort: undefined }` 在 axios 的 params 序列化下多数情况会被丢弃，但一旦某层做 `hasOwnProperty` 判断或字符串拼接，就会发出 `sort=undefined` → 后端报「不包含排序字段[undefined]」。返回 `undefined` 让展开运算符**什么都不加**，语义上也不可能出错。
+
+**验收判据**
+
+| 判据 | 检查方式 | 反例特征 |
+|---|---|---|
+| 五路径参数一致 | 抓首屏与翻页请求，query **逐键比对**（`pageIndex` 除外）应完全相同 | 首屏有 `sort=`、翻页没有 |
+| 默认不干预 | 未点表头时请求里**不出现** `sort=` / `desc=` | 出现 `sort=ID` |
+| 用户排序可跨页 | 点表头 → 翻页 → 仍带同一个 `sort` | 排序只在第一页生效 |
+| 取消排序回默认 | 第三次点同一表头 → query 回到无 `sort` | 一直卡在 `desc=true` |
+
+**排查提示**
+
+- 「同一页顺序不一样」**先数请求参数**，不要先怀疑后端缓存或并发写入。
+- 别指望用 Playwright 断言「行顺序」来验这件事——数据本身在变，顺序断言天然脆。**验 query 参数**才是稳定判据。
+- 与 G8「页面多次自动刷新」相邻但不同根因：那条是**请求份数**异常，本条是**参数不一致**，两者都会表现成「数据看着乱」。
+
+
+## G30 ★★★ 多标签的关闭按钮点了没反应：`.stop` 修饰符遇上 TDesign 自定义事件（2026-12-12 ATTS 实测修复，`1e8c13f`）
+
+**症状**
+
+点 Tab 上的 X，标签**不关闭**，反而重新跳转（或跳回）到同一个标签，像是点了标签本体。控制台一行 `TypeError: arg.stopPropagation is not a function`（或类似），无其它异常。
+
+**根因：`@click.stop` 打在 `<t-icon>` 上，而它的 `click` 不是原生事件**
+
+原始写法：
+
+```vue
+<!-- ❌ 修前 -->
+<t-icon name="close" @click.stop="close(t)" />
+```
+
+`tdesign-icons-vue-next` 的图标 `onClick` 走 TDesign 自有约定——**以对象包装后回调**（`esm/components/close.js` 里是 `props.onClick({ e })`），不是原生 `MouseEvent`。而 Vue 的 `.stop` 修饰符实现是 `withModifiers`，它执行 `arg.stopPropagation()`：
+
+```
+1. 点击 X → 触发 t-icon 的 click
+2. Vue 先跑修饰符：arg.stopPropagation()  ← arg 是 { e }，没有这个方法
+3. 抛 TypeError，close(t) 一次都没执行
+4. 事件未被阻止，冒泡到父级 .tab-item 的 @click="go(t)"
+5. → 表现为「点 X 反而又跳同一个标签」
+```
+
+**实证（Node + `withModifiers` 复现，非推测）**
+
+用 Vue 的 `withModifiers` 包一个同形态（首参 `{ e }`）的处理器，喂 `{ stopPropagation: undefined }` 形状的对象：修复前 `close 执行=false`（抛异常），改由原生元素承载后 `close 执行=true`。
+
+**修法：事件绑到原生元素，图标降为纯视觉**
+
+```vue
+<!-- ✅ 修后 -->
+<span
+  v-if="!t.pinned"
+  class="tab-close"
+  role="button"
+  :aria-label="`关闭 ${t.label}`"
+  @click.stop="close(t)"
+>
+  <t-icon name="close" />
+</span>
+```
+
+原生 `span` 的 `click` 是真 `MouseEvent`，`.stop` 正常工作；图标只负责画。样式同时改为 `16×16` + `inline-flex` 居中，保证点击热区正好包住图标而不是整个标签。
+
+**同类风险的判别法（比记住这个坑更有用）**
+
+`.stop` / `.prevent` / `.self` 这些修饰符**只能配原生元素或 `emits` 声明为原生事件对象的组件**。给组件挂修饰符前，先查它 `emit` 的首参：
+
+- 首参是 `MouseEvent` / `Event` → 可加；
+- 首参是 `{ e }` / `{ validateResult, firstError, e }` 这类**包装对象** → **加即 TypeError**，且**处理器完全不执行**。
+
+本框架内已确认的两个包装型事件：`<t-form @submit>`（`{ validateResult, firstError, e }`，见 G6）与 `<t-icon @click>`（`{ e }`）。**通用处置一致**：包一层原生元素承载事件，或解构出内层 `e` 再手动调。
+
+**验收判据**
+
+| 判据 | 检查方式 | 反例特征 |
+|---|---|---|
+| 处理器真的执行 | 点 X 后标签数减 1 | 标签数不变、URL 重跳 |
+| 无 TypeError | 控制台无 `stopPropagation is not a function` | 有该异常 |
+| 首页标签不可关 | 首页标签无关闭按钮 | 首页能被关掉，落在无标签空壳 |
+| 关闭后落点合理 | 关当前标签 → 落到相邻标签，不是 dashboard | 直接踢回首页 |
+
+**排查提示**
+
+- 「按钮点了没反应」**先看控制台有没有一行被忽略的 TypeError**。这类失败不会让按钮变灰、不会红框，功能层完全看不出「压根没绑上」。
+- 断言不能只验「界面没报错」，要验「**副作用真的发生**」（标签数、行数、弹窗开关状态）。
