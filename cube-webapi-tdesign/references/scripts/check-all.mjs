@@ -114,6 +114,19 @@ const GATES = [
     expect: /无悬空形态类/,
     expectsProj: true,
   },
+  {
+    // ★ 本闸门校验的是**跨技能共享层**，脚本不在本技能内，而在仓库根的 shared/scripts/ 下，
+    //   故用 abs: true 走绝对路径，跳过 `join(HERE, ...)`。
+    //   它保证 references/*.md 里 <!-- SHARED:xxx --> 块与 shared/blocks/*.md 一致——
+    //   否则「改一处漏一处」会重新出现在最该共享的字段契约上（sync-assets 只管 assets 镜像，管不到文档）。
+    id: 'inject-shared',
+    title: '跨技能：共享块注入是否与 shared/blocks 一致（tdesign + element 共用）',
+    run: existsSync(join(HERE, '..', '..', '..', 'shared', 'scripts', 'inject-shared.mjs')),
+    abs: true,
+    cmd: [join(HERE, '..', '..', '..', 'shared', 'scripts', 'inject-shared.mjs'), '--check'],
+    expect: /全部与 shared\/blocks 一致/,
+    expectsProj: false,
+  },
 ]
 
 /** 没传工程时给出显式提醒，避免「以为跑了全部、其实只跑了一半」 */
@@ -140,7 +153,8 @@ for (const g of GATES) {
   //   踩过的坑：写成 `join(HERE, ...g.cmd)` 会把工程路径也拼进去 →
   //   `.../check-assets-copied.mjs/C:/proj/frontend` → `Cannot find module`（exit=1），
   //   表现为「聚合器把 3 个本来全绿的闸门报成 FAIL」。
-  const argv = [join(HERE, g.cmd[0]), ...g.cmd.slice(1)]
+  //   `abs: true` 的闸门（跨技能共享层）cmd[0] 已是绝对路径，不能再拼 HERE。
+  const argv = [g.abs ? g.cmd[0] : join(HERE, g.cmd[0]), ...g.cmd.slice(1)]
   const r = spawnSync(process.execPath, argv, {
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,

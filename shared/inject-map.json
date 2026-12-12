@@ -1,0 +1,85 @@
+{
+  "$comment": "共享块 → 技能文档的注入映射。改这里等于声明「哪些内容归共享层、哪些归技能专属」。vars 是同一段算法在两库的差异点（渲染宿主 / 校验命令 / 章节号），共享块内以 {{NAME}} 占位。规则：每个 target.vars 必须恰好覆盖其 blocks 用到的变量集合——少一个渲染失败，多一个告警。",
+  "targets": [
+    {
+      "name": "tdesign/metadata-contract",
+      "file": "cube-webapi-tdesign/references/metadata-contract.md",
+      "blocks": [
+        "formatvalue",
+        "meta-contract",
+        "mapfield-redline"
+      ],
+      "vars": {
+        "RENDER_FILES": "`renderCellView`（`assets/core/api/fieldRender.ts`）+ `DetailCellValue.vue`",
+        "SEC_DATE": "`field-renderers.md` §10.4",
+        "SEC_DURATION": "`field-renderers.md` §10.5",
+        "H_WHITELIST": "###",
+        "H_TODICT": "###",
+        "H_REQUIRED": "###"
+      }
+    },
+    {
+      "name": "tdesign/field-renderers",
+      "file": "cube-webapi-tdesign/references/field-renderers.md",
+      "blocks": [
+        "cellview"
+      ],
+      "vars": {
+        "RENDER_LIST": "`buildColumns` 的 `col.cell` → `renderCellView(h, cell, f)` 出 vnode",
+        "RENDER_DETAIL": "`<DetailCellValue :cell=\"c.cell\" :f=\"c.f\" />`（组件内按 `kind` 出 TDesign 元素）",
+        "RENDER_FILES": "`assets/core/api/fieldRender.ts` 的 `renderCellView` + `components/cube/DetailCellValue.vue`",
+        "EMPTY_MARK": "`-`",
+        "CHECK_CLASSES": "否则 `check-ui-classes.mjs` 判悬空类",
+        "CHECK_ALL": "`vue-tsc --noEmit` → `vite build` → `check-all.mjs \"<工程绝对路径>/web\"`",
+        "H_ACCIDENT": "### 10.0",
+        "H_TYPES": "### 10.1",
+        "H_ORDER": "### 10.2",
+        "H_DICTMISS": "### 10.3",
+        "H_DATE": "### 10.4",
+        "H_DURATION": "### 10.5",
+        "H_INFER": "### 10.6",
+        "H_CHECKLIST": "### 10.8"
+      }
+    },
+    {
+      "name": "element/metadata-contract",
+      "file": "cube-webapi-element/references/metadata-contract.md",
+      "blocks": [
+        "formatvalue",
+        "meta-contract",
+        "mapfield-redline"
+      ],
+      "vars": {
+        "RENDER_FILES": "`resolveCell`（`assets/core/api/fieldRender.ts`）+ `DetailCellValue.vue`",
+        "SEC_DATE": "`field-renderers.md` §8.5",
+        "SEC_DURATION": "`field-renderers.md` §8.6",
+        "H_WHITELIST": "###",
+        "H_TODICT": "###",
+        "H_REQUIRED": "###"
+      }
+    },
+    {
+      "name": "element/field-renderers",
+      "file": "cube-webapi-element/references/field-renderers.md",
+      "blocks": [
+        "cellview"
+      ],
+      "vars": {
+        "RENDER_LIST": "`ListPage.vue` → `cellOf(f, v)` → `<DetailCellValue :cell=\"cellOf(col.field, row[col.prop])\" :f=\"col.field\" />`",
+        "RENDER_DETAIL": "`DetailDrawer.vue` → `cellOf(f)` → `<DetailCellValue :cell=\"cellOf(f)\" :f=\"f\" />`",
+        "RENDER_FILES": "`assets/core/api/fieldRender.ts` 的 `resolveCell` + `components/cube/DetailCellValue.vue`",
+        "EMPTY_MARK": "`—`",
+        "CHECK_CLASSES": "本仓无类名闸门，改样式后自行在浏览器复核",
+        "CHECK_ALL": "`npm run build` → `node scripts/check-project.mjs <工程目录>`（退出码 0）",
+        "H_ACCIDENT": "### 8.1",
+        "H_TYPES": "### 8.2",
+        "H_ORDER": "### 8.3",
+        "H_DICTMISS": "### 8.4",
+        "H_DATE": "### 8.5",
+        "H_DURATION": "### 8.6",
+        "H_INFER": "### 8.7",
+        "H_CHECKLIST": "### 8.10"
+      }
+    }
+  ]
+}

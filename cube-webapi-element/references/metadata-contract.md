@@ -129,31 +129,41 @@ interface ApiEnvelope<T> {
 
 ## 5.5 ★ `ViewHelper.FormatValue` —— 框架官方的「值 → 文字」权威（前端必须对齐）
 
+<!-- SHARED:formatvalue -->
+<!-- 本块由 shared/blocks/formatvalue.md 注入生成，禁止在本文件内直接编辑；
+     要改请改 shared/blocks/formatvalue.md 后运行 `node shared/scripts/inject-shared.mjs --write`。 -->
+
 > 反编译 `NewLife.Cube.dll` **6.17.2026.1202**，`NewLife.Cube/ViewHelper.cs`，静态方法签名：
 > `public static String FormatValue(String itemType, Object value, String description = null)`
 
 这是**原生刀锋页**渲染单元格的格式化函数。前端自研列表/详情要做到「和框架看到的一样」，就必须按此函数的口径实现，而不是按 `typeName` 猜。
 
-| `itemType` 前缀 | 值语义 | 框架算法 | 前端对应（Element 仓） |
+| `itemType` 前缀 | 值语义 | 框架算法 | 前端对应 |
 |---|---|---|---|
-| `TimeSpan`（`TimeSpan` 开头任意大小写） | **值 = 秒数**（不是毫秒、不是 tick） | `Utility.ToInt(value, 0)` → `TimeSpan.FromSeconds(...)`；再按 `description` 关键字切单位：含「毫秒/ms/millisecond」→ `TotalMilliseconds`、含「分/minute」→ `TotalMinutes`、含「小时/hour」→ `TotalHours`，都不含则 `TotalSeconds`；格式串取 `TimeSpan:` **冒号后**的部分（如 `TimeSpan:HH:mm`） | `formatDuration()`：秒 → `N天 HH:mm:ss`（`field-renderers.md §8.6`） |
-| `Time`（`Time` 开头且不是 `TimeSpan`） | **值 = 时间戳**（Unix 秒或 XCode 的 OMaticTime） | `ToDateTime(ToLong(value)).ToLocalTime()`；**`Year <= 1` 返回空串** | 按 `datetime` 渲染，判空走 `isEmptyDateValue`（`§8.5`） |
-| `GMK` / `file*` / `image*` | 值 = 文件 id | 返回 `<a href="/Cube/Download?id={value}">{value}</a>` **原始 HTML 串** | 渲染成 `el-link` / `el-image`，**不要 `v-html` 这串** |
+| `TimeSpan`（`TimeSpan` 开头任意大小写） | **值 = 秒数**（不是毫秒、不是 tick） | `Utility.ToInt(value, 0)` → `TimeSpan.FromSeconds(...)`；再按 `description` 关键字切单位：含「毫秒/ms/millisecond」→ `TotalMilliseconds`、含「分/minute」→ `TotalMinutes`、含「小时/hour」→ `TotalHours`，都不含则 `TotalSeconds`；格式串取 `TimeSpan:` **冒号后**的部分（如 `TimeSpan:HH:mm`） | `formatDuration()`：秒 → `N天 HH:mm:ss`（`field-renderers.md` §8.6） |
+| `Time`（`Time` 开头且不是 `TimeSpan`） | **值 = 时间戳**（Unix 秒或 XCode 的 OMaticTime） | `ToDateTime(ToLong(value)).ToLocalTime()`；**`Year <= 1` 返回空串** | 按 `datetime` 渲染，判空走 `isEmptyDateValue`（`field-renderers.md` §8.5） |
+| `GMK` / `file*` / `image*` | 值 = 文件 id | 返回 `<a href="/Cube/Download?id={value}">{value}</a>` **原始 HTML 串** | 渲染成 `resolveCell`（`assets/core/api/fieldRender.ts`）+ `DetailCellValue.vue` 里的下载链接 / 缩略图，**不要 `v-html` 这串** |
 | 空 / 其它 | — | `value?.ToString()` | 走 `resolveCell()` 的常规判定 |
 
 **三条必须照抄的细节：**
 
 1. **`TimeSpan` 的单位是秒。** 若 `Model.xml` 里声明 `itemType="TimeSpan"` 却存分钟数，列表会显示 `1:40:00` 而不是 `00:01:40`——值域错了格式化救不回来。存秒还是存分钟必须在 `description` 里写明，前端按 `description` 关键字切单位。
-2. **`Time` 的 `Year <= 1` 判空** 与 XCode 空 `DateTime` 落 `0001-01-01` 是**同一物理事实的两处表现**。前端判空阈值放宽到 `year <= 1901`（覆盖 `1899-12-30` / `1900-01-01` 两种历史脏值），见 `field-renderers.md §8.5`。
-3. **`GMK`/`file`/`image` 返回的是带 `<a>` 的 HTML 串**，直接 `v-html` 有 XSS 面（`value` 未转义进 `href`）。前端自己拼 `el-link`/`el-image`，不用框架这串。
+2. **`Time` 的 `Year <= 1` 判空** 与 XCode 空 `DateTime` 落 `0001-01-01` 是**同一物理事实的两处表现**。前端判空阈值放宽到 `year <= 1901`（覆盖 `1899-12-30` / `1900-01-01` 两种历史脏值），见 `field-renderers.md` §8.5。
+3. **`GMK`/`file`/`image` 返回的是带 `<a>` 的 HTML 串**，直接 `v-html` 有 XSS 面（`value` 未转义进 `href`）。前端自己拼链接 / 图片组件，不用框架这串。
 
 > ⚠️ **`FormatValue` 的入参是 `itemType`，不是 `typeName`。** `itemType` 为空时它只做 `ToString()`——这正是「日期显示成 `2026-12-01 00:00:00`、空日期显示 `0001-01-01 00:00:00`」的根因：**框架原生页面走的是别的分支（`ListField` 上有独立格式化），并非 `FormatValue` 兜底**。所以前端不能把 `FormatValue` 当唯一真相，它是**语义字典**：告诉我们 `TimeSpan`=秒、`Time`=时间戳、`Year<=1`=空，而日期/数值/字典的具体形态仍由 `resolveCell()` 按类型判定。
 
+<!-- /SHARED:formatvalue -->
+
 ## 5.6 ★ `itemType` 白名单与 `dataSource` 展开规则（反编译实证）
+
+<!-- SHARED:meta-contract -->
+<!-- 本块由 shared/blocks/meta-contract.md 注入生成，禁止在本文件内直接编辑；
+     要改请改 shared/blocks/meta-contract.md 后运行 `node shared/scripts/inject-shared.mjs --write`。 -->
 
 ### `IsEditableFormField` —— 哪些 `itemType` 会真的改变控件
 
-> 反编译 `NewLife.Cube.dll` 6.17.2026.1202，`NewLife.Cube/ViewModels/FormField.cs` 附近（`IsEditableFormField`）。
+> 反编译 `NewLife.Cube.dll` **6.17.2026.1202**，`NewLife.Cube/ViewModels/FormField.cs` 附近（`IsEditableFormField`）。
 
 框架认得的 `itemType` 是**一个封闭白名单**，不在表内的值一律被当作普通输入框（**不报错、不提示**，这是「写了 `itemType="datetime"` 却什么都没变」的原因）：
 
@@ -174,7 +184,7 @@ singleselect  multipleselect  lovtablemulti
 - 声明式 `itemType` 优先于任何字段名推断。`itemType` 非空且在白名单内 ⇒ 按它选控件；**不在白名单内 ⇒ 忽略它**（别让一个拼错的 `itemType` 把字段变成异常形态）。
 - `mobile` / `phone` / `fax` 框架认；`tel` **不在白名单**。但前端渲染可点拨号链接时 `tel` 是自己的 `CellKind`，不依赖后端 `itemType`——两者是不同层面的东西，别混。
 - `percentage` / `percent` 是两套并存命名，判定要同时认。
-- `number` 是「普通数字」；带精度的小数用 `decimal(18,2)` 这种写法，**`scale` 才是小数位权威**（`resolveCell` 第 9 步按它 `toFixed`）。
+- `number` 是「普通数字」；带精度的小数用 `decimal(18,2)` 这种写法，**`scale` 才是小数位权威**（`resolveCell` 数值分支按它 `toFixed`）。
 
 ### `DataField.ToDictionary()` 的 `dataSource` 展开
 
@@ -191,13 +201,77 @@ singleselect  multipleselect  lovtablemulti
 
 三条落地结论：
 
-1. **`dataSource` 是对象形态（`Record<string,string>`）时不要用 `Array.isArray` 判空**，走 `dictEntries()` 归一（§5 已声明双形态，此处给出源码依据）。`hasOptionSource()` / `resolveOptions()` 全靠这一步，判错会把整个字典列降级成原值。
-2. **`multiple` 键可能凭空出现**：`Name.EndsWith("s")` 会让 `Remarks`、`Status`、`Address` 这类字段被判成多选。**不要只信 `multiple`**——真多选的判据应由 `typeName` 是否为数组/集合类型优先，`multiple` 仅作补充信号。本仓 `isMultiValue()` 未读该键，是刻意的。
+1. **`dataSource` 是对象形态（`Record<string,string>`）时不要用 `Array.isArray` 判空**，走 `dictEntries()` 归一（本文件已声明双形态，此处给出源码依据）。`hasOptionSource()` / `resolveOptions()` 全靠这一步，判错会把整个字典列降级成原值。
+2. **`multiple` 键可能凭空出现**：`Name.EndsWith("s")` 会让 `Remarks`、`Status`、`Address` 这类字段被判成多选。**不要只信 `multiple`**——真多选的判据应由 `typeName` 是否为数组/集合类型优先，`multiple` 仅作补充信号。两仓 `isMultiValue()` 均未读该键，是刻意的。
 3. **枚举字段即使后端没配 `dataSource`，`ToDictionary()` 也会现场生成**。所以「枚举字段没有 dataSource」本身是异常信号，值得查注册顺序；另注意 `[DisplayName]` 加在**枚举成员**上会 `CS0592`（只允许类/方法/属性等），枚举成员只能用 `[Description]`——**这也是「下拉里全是英文枚举名」的根因**。
 
 > ⚠️ **`MapProvider` 分支只对 `FormField` 生效**（源码：`else if (this is FormField && !IsNullOrEmpty(MapField) && MapProvider != null)`），且受 `Config<CubeSetting>.Current.MaxDropDownList` 限流。
-> 这解释了一个高频困惑：`mapField` 在**表单**侧能出下拉，在**列表**侧看似也生效，但**数据侧** `OnProject` 会把 `mapField` 当属性名投影（补同名 `null` 键，行键 22 → 27，见 §5 红线）。
+> 这解释了一个高频困惑：`mapField` 在**表单**侧能出下拉，在**列表**侧看似也生效，但**数据侧** `OnProject` 会把 `mapField` 当属性名投影（补同名 `null` 键，行键 22 → 27，见本文件「`mapField` 与 `dataSource` 的分工」红线）。
 > ⇒ **`mapField` 只用于表单控件选型与 `lookupBaseName` 取字典基名，绝不承载字典值。** 字典值只有两个来源：`map` / `dataSource`（后端给）与 `lookups`（前端拉）。
+
+> ⇒ **`mapField` 只用于表单控件选型与 `lookupBaseName` 取字典基名，绝不承载字典值。** 字典值只有两个来源：`map` / `dataSource`（后端给）与 `lookups`（前端拉）。
+
+### 必填相关：两条框架层事实（不含兜底方向）
+
+> 这两条是 `DataField` 的客观行为，与本前端用什么 UI 库无关；**具体判据和第三态兜底方向属技能专属**，
+> 见各仓「必填 / 只读 / 主键」一节 —— 两仓在此**有意分叉**，不要合并。
+
+**事实一：`required` 在本框架里恒为 `false`。**
+实测 **1452 个描述符中 `required:true` 出现 0 次**。故 `required` 只在为 `true` 时才有信息量；
+把 `required === false` 当作「后端明确说不必填」会让 `Name` 这类业务必填项失去校验。
+
+**事实二：布尔键「恒下发」，不得据「键缺失」做判断。**
+旧文曾断言「Cube 省略取值为 false 的布尔键」，**已证伪**：频次统计 `nullable 387 / required 0` 曾被误读成
+「键出现次数」，实为「**取值为 `true` 的次数**」（若是键出现次数则应为 1452 = 100%）。
+真实 `GetPage` 抓包 `userpage.json`：129/129 字段全部显式带
+`"nullable":false,"required":false,"primaryKey":false,"readOnly":false`。
+**源码依据**：`NewLife.CubeNC/ViewModels/DataField.cs` 中这些属性均为**非空 `Boolean` 值类型**，
+`System.Text.Json` 默认不忽略 `false`（全仓仅 `AiController.cs` 设 `WhenWritingNull`，只忽略 `null`）。
+⇒ `primaryKey` / `readOnly` / `visible` 统一写 `f.xxx === true`，**不要写 `=== false`，也不要依赖键缺失**。
+唯一需要区分第三态的是 `nullable`，它的写法由各仓自己定（见技能专属节）。
+
+> ⚠️ 上述「恒下发」只对**本框架自带控制器**成立。自研控制器 / 精简 DTO / 第三方实现可能整键缺失，
+> 前端必须在两种物理现实之间选一边兜底——这个选择权留给技能，共享层不预设。
+
+<!-- /SHARED:meta-contract -->
+
+## 5.7 ★ `mapField` 与 `dataSource` 的分工（本仓原缺此节，2026-12 补齐）
+
+<!-- SHARED:mapfield-redline -->
+<!-- 本块由 shared/blocks/mapfield-redline.md 注入生成，禁止在本文件内直接编辑；
+     要改请改 shared/blocks/mapfield-redline.md 后运行 `node shared/scripts/inject-shared.mjs --write`。 -->
+
+> ### ★ `mapField` 与 `dataSource` 的分工（2026-12-12，Cube 6.17.2026.1202 反编译 + 实测）
+>
+> | 属性 | 框架 XML 注释原文 | 下发 JSON | 正确用途 |
+> |------|------------------|----------|---------|
+> | `mapField` | 「映射字段」 | 有 | **值 = 原始字段名**（`DepartmentName` → `mapField="DepartmentID"`） |
+> | `dataSource` | 「**多选数据源**」 | 有 | 字典 / 值集选项（`{"1":"男","2":"女"}`） |
+> | `MapProvider` | 「映射提供者」 | **无**（`[JsonIgnore]`） | 服务端内部，前端不可见 |
+> | `valueField` | 「取值字段。列表单元格优先取该字段值，为空时回退到本字段」 | 有 | 列表列取值重定向 |
+>
+> **红线：字典串（`"1=男,2=女"`）绝不能写进 `mapField`。**
+> `mapField` 是双语义的：元数据侧读作「映射字段」⇒ 前端判成下拉；
+> 但数据侧 `EntityController.OnProject` 会把它当 **属性名** 去实体取值，取不到就**补一个同名 null 键**：
+>
+> ```json
+> // GET /api/People/Employee（错误做法实测）
+> {"empId":"T9001","gender":"1","1=男,2=女":null}   // 行键 22 → 27，列表整片空白
+> ```
+>
+> 正确做法：`OnConfigureFields` 里给 `field.DataSource` 赋 `Dictionary<string,object>`，
+> `ToDictionary()` 会单独把它展开成 `dataSource`，**实体行不受任何影响**。
+>
+> **三条推论，写完代码前逐条对照：**
+>
+> 1. **`MapField` 的合法值只有「本实体/本视图上真实存在的字段名」**，且该字段通常就是外键列（`DepartmentID`）。
+>    写成 `"1=男,2=女"`、`"Sex"`、甚至中文标签，都会让行 JSON 多出一个 `null` 假列。
+> 2. **行键数量是自检指标**：同一接口若某次改动后多出行键（22 → 27），先查 `mapField` 是否被写脏，
+>    再查 `Extended*` / 自定义投影。假列不会报错，只会让表格空白或后半列错位。
+> 3. **前端 `labelOf` / `resolveCell` 只读 `map` / `dataSource` / `lookups`**，绝不从 `mapField` 取字典值——
+>    `mapField` 的唯一用途是**表单控件选型**与 `lookupBaseName` 取字典基名。
+
+<!-- /SHARED:mapfield-redline -->
 
 ## 6. 命名大小写（两层，别混）
 
