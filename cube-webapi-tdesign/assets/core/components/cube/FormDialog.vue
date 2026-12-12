@@ -2,11 +2,21 @@
   <t-dialog
     :visible="true"
     :header="editId == null ? $t('新增') : $t('编辑')"
-    width="760px"
+    width="1080px"
+    placement="center"
+    class="cube-form-dialog"
     :confirm-btn="{ content: editId == null ? $t('新增') : $t('保存'), theme: 'primary' }"
     @close="$emit('close')"
     @confirm="onConfirm"
   >
+    <!-- 布局口径（一屏可见，见 DLD §22 表单布局约定 + DFT-068）：
+         · 标签**顶部对齐**而非左置。左置看似省一行 32px，但 TDesign 的 label 实现是
+           `float:left + 固定 width + white-space:nowrap`，超出宽度的部分直接视觉溢出被控件遮挡。
+           本系统字段 displayName 多为完整业务描述（如「专业技术职务代码（教授_副教授_讲师_助教等）」），
+           左置必需 150px 以上标签列才不裁字，3 列网格下控件只剩 170px，反而不可用（2026-12-12 实测）。
+         · 省纵向靠三处压缩：标签行高 32→20px、字段间距 24→12px、2 列→3 列。
+           单字段 88px → 64px，12 字段由 7 行降到 4 行（弹窗 1050px→589px）。
+         · 纵向上限由 max-height 兜底：字段再多也只在 body 内滚动，标题与操作按钮常驻可见。 -->
     <t-form ref="formRef" :data="formData" :rules="rules" label-align="top">
       <!-- 仅当分组就绪（schema 已加载、至少有 1 个 tab）才渲染 t-tabs：
            TDesign t-tabs 在「activeTab 与任何 panel 都不匹配」的空/未就绪状态下渲染，
@@ -744,22 +754,94 @@ async function onConfirm() {
 </script>
 
 <style scoped>
-/* 表单字段按 category 分 tab；每个 tab 内用 2 列网格横向组织字段 */
+/* ============================ 表单布局：一屏可见 ============================
+ * 目标（DLD §22 + DFT-068）：单个 tab 的字段在 1080×900 视口内完整可见，不出现「保存按钮在屏幕外」。
+ * 三类压缩，均以实测数据为依据（2026-12-12 Admin/User，原布局弹窗 1050px / 视口 900px）：
+ *   1) 标签行节流：顶部对齐的 32px 标签行压到 20px 行高 + 4px 下间距，单字段 88px→64px；
+ *      ⚠️ 「标签左置」曾作为省行手段尝试并被否决：TDesign 的 label 是 float+固定宽+nowrap，
+ *         长标签被控件遮挡而非省略号截断；本系统 displayName 多为完整业务描述，左置需 150px+ 标签列，
+ *         3 列下控件仅剩 170px，实测不可用（见 DFT-068「事实」栏）。
+ *   2) 3 列网格 + 收窄间距：12 字段由 7 行降为 4 行；
+ *   3) max-height 兜底：字段确实溢出时只在 body 内滚动，标题/按钮常驻。
+ * ⚠️ 弹窗宽度是 t-dialog 的内联 style（props.width），窄屏覆盖需 !important，
+ *    此处沿用 styles/mobile.css 的既有约定（§B-10）。
+ */
 .form-tabs {
   margin-top: 4px;
 }
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 20px;
   row-gap: 0;
-  padding-top: 8px;
+  padding-top: 4px;
 }
-/* 宽字段（长文本 / 树形下拉 / 日期时间）占满整行，避免挤压 */
+/* 宽字段占满整行：仅限「控件本身需要横向空间」的类型（长文本/富文本/JSON/Markdown/LOV 表格）。
+   图像、文件、日期时间、多选下拉在 3 列网格下按单列排布即可，不再强制换行——
+   强制换行是原布局行数翻倍的主因（12 字段里 2 个 full 就切出 7 行）。 */
 .grid-full {
   grid-column: 1 / -1;
 }
-/* 单列场景（仅一个 tab / 窄屏）退化为单列，避免过宽 */
+/* 字段纵向节流：TDesign 默认 margin-bottom 24px，3 列网格下过松 */
+.form-grid :deep(.t-form__item) {
+  margin-bottom: 12px;
+}
+/* 标签行：默认 32px 行高 + 约 8px 下间距，占掉近 40px。
+   本系统标签多为「名称（业务说明）」形式，单行即可容纳（列宽 328px），
+   故压到 20px 行高、4px 下间距，单字段省下约 30px。
+   ⚠️ 若个别标签在 328px 内换行，仅该字段自身变高，不影响其余列——这是顶部对齐相对左置的优点。 */
+.form-grid :deep(.t-form__label) {
+  font-size: 13px;
+  line-height: 20px;
+  padding-bottom: 4px;
+}
+/* 标签过长时的兜底：不裁字，允许换行（顶部对齐下换行只抬高本字段） */
+.form-grid :deep(.t-form__label label) {
+  white-space: normal;
+  word-break: break-word;
+}
+/* 必填星号紧贴文字，避免顶部对齐下独占一行 */
+.form-grid :deep(.t-form__label--required)::before {
+  margin-right: 2px;
+}
+/* 图像上传：默认 138px 高会把整行抬高，压到 72px（单张缩略图足够辨识） */
+.form-grid :deep(.t-upload__card),
+.form-grid :deep(.t-upload__card-content),
+.form-grid :deep(.t-upload__card-image) {
+  width: 72px;
+  height: 72px;
+}
+/* 长文本类控件默认 3 行高，一屏约束下压到 2 行；需要更多空间靠内部滚动 */
+.form-grid :deep(.t-textarea__inner) {
+  min-height: 56px;
+}
+/* 弹窗纵向兜底：视口高度决定上限，超出部分落在 body 内滚动，footer 不被推出屏幕。
+   ⚠️ 仅设 max-height 不够：t-dialog 内部是 block 布局，body 不会自动收缩，
+      实测 vh=600 时弹窗被压到 552px 而内容仍 730px，直接溢出到屏幕外。
+      故改为纵向 flex：header/footer 固定，body 用 flex:1 + min-height:0 承担滚动
+      （min-height:0 是关键，否则 flex 子项的默认最小高度为内容高度，仍不收缩）。 */
+:global(.cube-form-dialog .t-dialog) {
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+:global(.cube-form-dialog .t-dialog__header) {
+  flex: 0 0 auto;
+}
+:global(.cube-form-dialog .t-dialog__body) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+:global(.cube-form-dialog .t-dialog__footer) {
+  flex: 0 0 auto;
+}
+/* 单列退化：平板竖屏及以下（3 列会把每个控件压到 200px 以内，无法容纳日期范围等控件） */
+@media (max-width: 900px) {
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 560px) {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);

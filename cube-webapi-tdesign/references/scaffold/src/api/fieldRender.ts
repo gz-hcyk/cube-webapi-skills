@@ -1362,22 +1362,19 @@ export function buildFormItems(
       const isTree = ctrl === 'tree-select';
       const isSelect = ctrl === 'select' || ctrl === 'multi-select';
       const behavior = resolveFieldBehavior(f);
-      // 宽字段在 2 列网格中占满整行，避免挤压：
-      // 长文本 / 富文本 / 树形下拉 / 多选 / 日期时间 / 图像 / 文件上传 / JSON / Markdown / LOV 弹窗表格
+      // 宽字段在 3 列网格中占满整行，避免挤压。
+      // **判据收紧（2026-12-12）**：只有「控件本身需要横向空间」的类型才 full——
+      // 长文本 / 富文本 / JSON / Markdown / LOV 弹窗表格（表格列多）。
+      // 图像、文件、树形下拉、多选下拉、日期与日期范围**不再 full**：它们在单列（约 328px）内
+      // 完全可用，强制换行会把 12 字段的表单切成 7 行、把弹窗抬出视口（Admin/User 实测 1050px > 900px）。
+      // 若个别字段确需整行，由后端 category 分组或页面覆盖槽（FormDialog #field）表达，不靠类型猜测。
       const full =
         ctrl === 'textarea' ||
         ctrl === 'html' ||
-        isTree ||
-        ctrl === 'multi-select' ||
-        ctrl === 'datetime' ||
-        ctrl === 'image' ||
-        ctrl === 'file' ||
         ctrl === 'json' ||
         ctrl === 'markdown' ||
         ctrl === 'lov-table' ||
-        ctrl === 'lov-table-multi' ||
-        ctrl === 'daterange' ||
-        ctrl === 'datetimerange';
+        ctrl === 'lov-table-multi';
       // 多值外键（自身 xxxIDs 或映射自 RoleIds）以逗号分隔字符串存储 → 表单值与数组互转
       const multiple = ctrl === 'multi-select' || ctrl === 'lov-table-multi';
       const isLovTable = ctrl === 'lov-table' || ctrl === 'lov-table-multi';
