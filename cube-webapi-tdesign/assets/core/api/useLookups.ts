@@ -40,7 +40,7 @@
 import { ref } from 'vue';
 import { getApi, getRaw } from './http';
 import type { DataField } from './useEntityResource';
-import { isAuditField, isEnumType, isMappedField } from './fieldRender';
+import { isAuditField, isEnumType, isMapDictField, isMappedField } from './fieldRender';
 
 /** 单个关联源的覆盖配置 */
 export interface LookupSource {
@@ -235,6 +235,9 @@ export function useLookups(area: string, overrides?: LookupOverrides, entityCont
       // 审计字段（自身或 mapField 指向审计字段）一律不拉字典
       if (isAuditField(f)) return false;
       if (f.primaryKey || f.isIdentity || f.map || f.dataSource) return false;
+      // ★ 字典串形态的 mapField（"1=男,2=女"）不是外键：选项已内含在串里，走 resolveOptions，
+      //   **绝不能**拿它当控制器名去探测（否则请求会变成 /api/{area}/1=是,0=否?pageSize=1000）
+      if (isMapDictField(f)) return false;
       // 显式 lovCode 即为外键关联源
       if (f.lovCode && String(f.lovCode).trim()) return true;
       // 映射字段：mapField 非空即为映射字段（该值就是原始字段名）

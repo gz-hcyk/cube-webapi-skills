@@ -88,6 +88,16 @@ export interface PageSchema {
   editForm: DataField[];
   detail: DataField[];
   search: DataField[];
+  /**
+   * 主键字段名（**后端原始名**，如 `ID` / `EmpId`），取自元数据的 `entity.primaryKey`。
+   * 缺失时由 list 里 `primaryKey === true` 的字段名兜底。
+   *
+   * ⚠️ **不可假定为 `ID`**：本项目 39 张表里有 3 张是业务主键
+   * （`Employee.EmpId`、`Campus.CampusId`、`PunchDedup.DedupHash`）。
+   * 任何人写死 `sort=ID` / `row-key="id"` 都会让这些表的列表**整页空白**
+   * ——后端返回业务码 500「实体类[X]不包含排序字段[ID]」，前端只显示「暂无数据」。
+   */
+  primaryKey?: string;
 }
 
 /** 大驼峰字段名 → 小驼峰键（与 JS 对象/JSON camelCase 对齐）。
@@ -104,12 +114,27 @@ export function camel(name: string): string {
 }
 
 /**
- * 从行对象中取主键值，兼容 id / ID / Id 等多种大小写。
+ * 从行对象中取主键值，兼容 `id` / `ID` / `Id` 等多种大小写。
  * NewLife.XCode 实体主键字段常为大写 `ID`，而列表行经 camelCase 后可能为 `id`，
- * 直接用 `row.id` 在小写未命中时取不到。遍历行键、按小写精确匹配 "id" 可覆盖所有形态。
+ * 直接用 `row.id` 在小写未命中时取不到。
+ *
+ * @param pkName 主键字段名（元数据 `entity.primaryKey`，已 camelCase）。
+ *   给出时**精确匹配该键**，不做 `"id"` 兜底——本项目的业务主键
+ *   （`EmpId` / `CampusId` / `DedupHash`）在行里根本没有 `id` 这个键，
+ *   按 `"id"` 硬找会一律取到 `null`，行操作与选择列全部失效。
+ *   未给出时退化为历史行为（找小写等于 `id` 的键）。
  */
-export function getRowKey(row: any): string | number | null {
+export function getRowKey(row: any, pkName?: string): string | number | null {
   if (!row || typeof row !== 'object') return null;
+  if (pkName) {
+    // 直接用键名取值（行已由 normalizeRows 归一为 camelCase），再兜一次大小写不敏感查找
+    if (pkName in row) return row[pkName];
+    const lower = pkName.toLowerCase();
+    for (const k of Object.keys(row)) {
+      if (k.toLowerCase() === lower) return row[k];
+    }
+    return null;
+  }
   for (const k of Object.keys(row)) {
     if (k.toLowerCase() === 'id') return row[k];
   }
@@ -142,6 +167,19 @@ export function normalizeRows(rows: any[]): any[] {
 export function normalizeSchema(raw: any): PageSchema | null {
   if (!raw || typeof raw !== 'object') return null;
   const arr = (x: any): DataField[] => (Array.isArray(x) ? x : []);
+  /**
+   * 解析主键名：优先 `entity.primaryKey`（Cube `Meta` 的权威来源），
+   * 其次取任一视图里 `primaryKey === true` 的字段名。
+   * 一律返回**后端原始名**（如 `ID` / `EmpId`），排序参数必须用它。
+   */
+  const pickPrimaryKey = (views: DataField[][]): string | undefined => {
+    const fromEntity = raw.entity?.primaryKey;
+    if (typeof fromEntity === 'string' && fromEntity.trim()) return fromEntity.trim();
+    for (const vs of views) {
+      for (const f of vs) if (f.primaryKey) return f.name;
+    }
+    return undefined;
+  };
 
   // 契约 A：存在任一视图数组即采用
   // **键名差异必须兜住**：本项目所用的 Cube 6.17 `Meta` 动作下发的是
@@ -153,13 +191,21 @@ export function normalizeSchema(raw: any): PageSchema | null {
       for (const k of keys) if (Array.isArray(raw[k])) return raw[k] as DataField[];
       return [];
     };
+    const viewsA: DataField[][] = [
+      arr(raw.list),
+      firstArr('addForm', 'add', 'form'),
+      firstArr('editForm', 'form'),
+      arr(raw.detail),
+      arr(raw.search),
+    ];
     return {
       setting: raw.setting ?? {},
-      list: arr(raw.list),
-      addForm: firstArr('addForm', 'add', 'form'),
-      editForm: firstArr('editForm', 'form'),
-      detail: arr(raw.detail),
-      search: arr(raw.search),
+      list: viewsA[0],
+      addForm: viewsA[1],
+      editForm: viewsA[2],
+      detail: viewsA[3],
+      search: viewsA[4],
+      primaryKey: pickPrimaryKey(viewsA),
     };
   }
 
@@ -179,7 +225,15 @@ export function normalizeSchema(raw: any): PageSchema | null {
     const anyView = list.length || addForm.length || editForm.length || detail.length || search.length;
     if (!anyView) {
       // 字段无视图标志：退化为全部视图共用全部字段（保证至少能渲染）
-      return { setting: raw.setting ?? {}, list: fields, addForm: fields, editForm: fields, detail: fields, search: [] };
+      return {
+        setting: raw.setting ?? {},
+        list: fields,
+        addForm: fields,
+        editForm: fields,
+        detail: fields,
+        search: [],
+        primaryKey: pickPrimaryKey([fields]),
+      };
     }
     return {
       setting: raw.setting ?? {},
@@ -188,10 +242,19 @@ export function normalizeSchema(raw: any): PageSchema | null {
       editForm: editForm.length ? editForm : fields,
       detail: detail.length ? detail : fields,
       search,
+      primaryKey: pickPrimaryKey([list, addForm, editForm, detail, search]),
     };
   }
 
-  return { setting: raw.setting ?? {}, list: [], addForm: [], editForm: [], detail: [], search: [] };
+  return {
+    setting: raw.setting ?? {},
+    list: [],
+    addForm: [],
+    editForm: [],
+    detail: [],
+    search: [],
+    primaryKey: raw.entity?.primaryKey,
+  };
 }
 
 /**

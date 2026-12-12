@@ -28,6 +28,7 @@ import { t } from '@/locales';
 import { ref, onMounted, computed } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import http, { getApi, postApi } from '@/api/http';
+import { entityTitleOf } from '@/api/menuTitles';
 // 复用全局行数据归一化（后端 PascalCase → 前端 camelCase），与实体列表页保持一致
 import { normalizeRows } from '@/api/useEntityResource';
 
@@ -61,7 +62,9 @@ const props = defineProps<{
 
 const area = props.area ?? 'Admin';
 const controller = props.controller ?? 'Db';
-const title = computed(() => props.title ?? `${area} / ${controller}`);
+// 卡片标题取后端菜单 displayName（Db 的 DisplayName 为「数据库工具」一类），
+// 不再拼 `${area} / ${controller}`——那会把 `Admin / Db` 这类内部路径当标题给用户看。
+const title = computed(() => props.title || entityTitleOf(area, controller));
 
 const rows = ref<DbItem[]>([]);
 const loading = ref(false);

@@ -58,8 +58,42 @@
 
 ## 3. 字段映射（xxxID 双模式：列表显名 / 表单下拉）
 
-后端 `[Map]` 特性经 `MapAttribute.GetDataSource()` 序列化为 `DataField.map: Record<value, label>`；
-外键/数据字典还可能给出 `dataSource: {text,value}[]`。**这两者既是“列表显示名”的来源，也是“表单下拉选项”的来源。**
+**语义来源共三条，互不替代**（★ 2026-12-12 对 Cube **6.17.2026.1202** 反编译 + 实测校正，旧版本文档有误）：
+
+| 后端属性 | 真实语义（框架 XML 注释原文） | 下发 JSON | 用途 |
+|---------|---------------------------|----------|------|
+| `DataField.map` | 枚举映射 `Record<value,label>` | **有** | 枚举下拉选项 + 列表回显 label |
+| `DataField.dataSource` | **「多选数据源」** —— 字典/值集选项源 | **有**（`ToDictionary()` 单独展开） | 字典下拉选项 + 列表回显 label |
+| `DataField.mapField` | **「映射字段」——值是「原始字段名」** | **有** | 外键显示名→原始 `xxxID` 的桥梁；`lookupBaseName` 依据 |
+| `DataField.MapProvider` | 「映射提供者」 | **无**（`[XmlIgnore][IgnoreDataMember][JsonIgnore]`） | 服务端内部，前端拿不到 |
+| `DataField.valueField` | 「取值字段。列表单元格优先取该字段值，为空时回退到本字段」 | 有 | 列表列取值重定向（如 `Name.ValueField=DisplayName`） |
+
+> ⚠️ **`mapField` 不是「字典载体」**。旧版本本文写「`[Map]` 经 `MapAttribute.GetDataSource()` 序列化为
+> `DataField.map`」——在 6.17.2026.1202 里既不成立（没有 `MapAttribute.GetDataSource()` 这个方法），
+> 也会把读者引向「往 `mapField` 里塞字典串」的错误做法（后果见下方红线）。
+> **字典（值集）的唯一正确载体是 `dataSource`；`mapField` 只承载「原始字段名」。**
+
+### 3.0 ★ 红线：字典串绝不能写进 `mapField`
+
+有人会想「`mapField="1=男,2=女"` 既能表达字典、又不用改前端」。**这会把实体数据接口打坏**：
+
+- `mapField` 在**元数据侧**被当作「映射字段」标记 ⇒ 前端判成下拉（看似生效）；
+- 但同一份值在**数据侧**被 `EntityController` 的行投影方法（`OnProject`）当作**属性名**去实体取值，
+  找不到该属性就**补一个同名键、值为 `null`** ⇒ 每行凭空多出若干假列：
+
+```json
+// GET /api/People/Employee（错误做法下实测）
+{"empId":"T9001","gender":"1","1=男,2=女":null,"postCategory":1,"1=教师,2=管理":null}
+// 行键数 22 → 27，前端列表因列与行键错位而整片空白（只显示「暂无数据」）
+```
+
+- 连带副作用：前端 `useLookups` 会把「`mapField` 非空」当外键，拿字典串当**控制器名**去探测
+  （`/api/Scheduling/1=是,0=否?pageSize=1000` → 404 噪声）。判定函数已收敛为
+  `isMapDictField(f)`（`mapField` 含 `=,，` → 字典串，**不是**外键）与 `isMappedField(f)`（纯标识符 → 外键），
+  两者互为补集。
+
+> **结论**：后端要下发字典，就填 `DataField.dataSource`；`mapField` 只填原始字段名。
+> 后端写法（`OnConfigureFields` 里挂 `dataSource` 的完整范式）见 SKILL.md「字典字段后端范式」。
 
 ### 3.1 命名约定：什么是“映射字段”
 

@@ -631,6 +631,53 @@ stylelint.config.js   package-lock.json          ← 工具链配置文件；缺
 落地函数是 `isMappedField(f)` / `isMapDictField(f)`（`fieldRender.ts`），**纯按形状判别、不查字段集**：含 `=`/`,` ⇒ 字典串，纯标识符 ⇒ 映射字段。⚠️ 反推法「字段集非空且命中不到 ⇒ dict」是**错的**：`GetPage` 的 `list/addForm` 只给虚拟名称列（`WarehouseName`），目标列 `WarehouseID` 不在同组，误判会让外键退化成文本框（2026-09 实测复现并修复）。
 
 **键名硬约束**：字典源 → 提交键 `f.name`；映射字段 → 提交键 `mapField` 真实列名。控件细分：`xxxIDs/xxxIds`→`multi-select`、`ParentID`→`tree-select`、其余→`select`。
+> ### ★ 4.8.1.1 后端下发字典的唯一正确范式（`DataSource`，2026-12-12 实测）
+>
+> **`DataSource` 才是字典载体，`mapField` 只放原始字段名。** 框架 XML 注释原文：
+> `DataField.DataSource` = **「多选数据源」**、`MapField` = 「映射字段」、`MapProvider` = 「映射提供者」（`[JsonIgnore]` 不下发）。
+>
+> **红线：把字典串（`1=男,2=女` 这样的键值串）写进 `MapField` 会打坏实体数据接口。**
+> `MapField` 双语义：元数据侧读作「映射字段」⇒ 前端判成下拉（看似生效）；
+> 数据侧 `EntityController.OnProject` 却把它当 **属性名** 去实体取值，取不到就**补一个同名 `null` 键**：
+>
+> ```json
+> // GET /api/People/Employee（错误做法实测，行键 22 → 27）
+> {"empId":"T9001","gender":"1","1=男,2=女":null,"postCategory":1,"1=教师,2=管理":null}
+> // ⇒ 前端列表列与行键错位，整片空白（只显示「暂无数据」），看起来像"没数据"而非"后端坏了"
+> ```
+>
+> **正确写法**：在控制器钩子里给 `DataField.DataSource` 赋值（`ToDictionary()` 会单独把它展开成 `dataSource`，实体行**完全不受影响**）：
+>
+> ```csharp
+> // Common/DictionaryFields.cs —— 通用解析器（表结构描述里的字典串 → dataSource）
+> public static void Apply(FieldCollection fields)
+> {
+>     foreach (var f in fields)
+>     {
+>         // 外键 mapField、框架按枚举生成的 dataSource 一律不动，只补空缺
+>         if (!f.MapField.IsNullOrEmpty() || !f.DataSource.IsNullOrEmpty()) continue;
+>         var dict = Parse(f.Description);          // "1=男,2=女,9=未填" → Dictionary<string,object>
+>         if (dict != null) f.DataSource = dict;    // ★ 只写 DataSource，绝不写 MapField
+>     }
+> }
+> ```
+>
+> ```csharp
+> // 挂接点：三种基类各接一次 OnConfigureFields（钩子拿到的是 Clone()，改它安全）
+> protected override void OnConfigureFields(ViewKinds kind, FieldCollection fields)
+> {
+>     base.OnConfigureFields(kind, fields);
+>     DictionaryFields.Apply(fields);
+> }
+> ```
+>
+> **覆盖范围**：`AuditedEntityController<T>`（子类 `ScopedEntityController<T>` 自动继承）+ `ScopedReadOnlyEntityController<T>`
+> + 直继承框架的零星控制器（如 `AccountingPeriodController : ReadOnlyEntityController<PeriodRow>`）——**漏一个就漏一批字段**。
+>
+> **验收判据（三条必须同时成立）**：
+> 1. `GET /api/{area}/{ctrl}/Meta` 的 `list`/`form`/`add`/`detail` 四段都出现 `dataSource`，且**没有任何字段的 `mapField` 含 `=` 或 `,`**；
+> 2. `GET /api/{area}/{ctrl}` 的行**键数与列数一致，无任何含 `=` 的假键**；
+> 3. 前端列表单元格显示中文、编辑表单下拉回填中文，控制台**无** `/api/{区域}/1=男,2=女` 这类 404。
 
 ### 4.8.2 实战坑：HMR 陈旧 + headless 验收
 

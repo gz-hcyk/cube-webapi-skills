@@ -50,7 +50,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { AI_ENDPOINTS, fetchAiConfig, openAiSse, type AiConfig } from '@/api/ai';
-import { titleOf, areaTitleOf } from '@/api/menuTitles';
+import { areaTitleOf, entityTitleOf } from '@/api/menuTitles';
 
 const cfg = ref<AiConfig | null>(null);
 const visible = ref(false);
@@ -67,11 +67,14 @@ const messages = ref<Msg[]>([]);
 let stopSse: (() => void) | null = null;
 
 const route = useRoute();
+// 「当前页面」描述要喂给 AI 当上下文，**层级信息有意义**（只给实体名会丢掉所在区）。
+// 但旧写法 `${areaTitleOf(a) || a} / ${titleOf(a, c) || c}` 在菜单未就绪时会拼出 `/ Lov`
+// 这类空前缀；改为收集非空段再 join，命名入口统一走 areaTitleOf / entityTitleOf。
 const contextLabel = computed(() => {
   const a = route.params.area as string;
   const c = route.params.controller as string;
   if (!a) return route.meta?.title ?? route.path;
-  return `${areaTitleOf(a) || a} / ${titleOf(a, c) || c}`;
+  return [areaTitleOf(a) || a, c ? entityTitleOf(a, c) : ''].filter(Boolean).join(' / ');
 });
 
 /** 宿主可覆盖的上下文桥（默认路由级；表单级由页面通过 provide 覆盖） */

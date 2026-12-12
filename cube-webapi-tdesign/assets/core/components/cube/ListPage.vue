@@ -3,11 +3,13 @@
     <!-- 加载失败显式提示（避免静默空白，便于定位真实后端返回结构问题） -->
     <t-alert v-if="error" theme="error" :title="`${res.base} ${t('加载失败')}`" :message="error" class="err-bar" close />
 
-    <!-- 导航栏（内联，对应魔方 MVC 的 _List_Navbar.cshtml）：标题 + 实体路径，setting.enableNavbar 控制 -->
+    <!-- 导航栏（内联，对应魔方 MVC 的 _List_Navbar.cshtml）：实体标题，setting.enableNavbar 控制 -->
     <div v-if="setting.enableNavbar !== false" class="cube-list-navbar">
       <div class="nb-left">
+        <!-- 标题只留实体 description（后端菜单 displayName）；原先并排的
+             `<t-tag>{{ area }} / {{ controller }}</t-tag>` 已移除——它与标题同文本重复一份，
+             且把 `Admin / Lov` 这类内部路径暴露给用户（面包屑已表达区域层级，无需再来一份）。 -->
         <span class="nb-title">{{ title }}</span>
-        <t-tag v-if="area" theme="primary" variant="light" size="small">{{ area }} / {{ controller }}</t-tag>
       </div>
       <!-- ▼ 覆盖点 L2（对标 MVC 分部视图覆盖，见 references/page-composition.md）：导航栏右侧扩展 -->
       <slot name="navbar-extra" />
@@ -143,7 +145,7 @@
     <!-- 普通表格（setting.enableSelect=true 显示选择列；enableTableDoubleClick=true 双击行打开详情） -->
     <t-table
       v-if="!isTree"
-      row-key="id"
+      :row-key="pkKey"
       table-layout="auto"
       :data="rows"
       :columns="columns"
@@ -181,7 +183,7 @@
          故**只传 `:tree` 对象、不要同时写静态 `tree` 布尔**（避免 prop 合并歧义）。 -->
     <t-enhanced-table
       v-else
-      row-key="id"
+      :row-key="pkKey"
       table-layout="auto"
       :data="treeData"
       :columns="columns"
@@ -326,6 +328,16 @@ const props = defineProps<{
 
 const res = useEntityResource(props.area, props.controller);
 const schema = computed(() => res.schema.value);
+/**
+ * 主键名（**后端原始名**，取自元数据 `entity.primaryKey`，如 `ID` / `EmpId` / `CampusId`）。
+ * ★ 不可写死 `ID`：本框架支持业务主键（`Employee.EmpId`、`Campus.CampusId`、
+ *   `PunchDedup.DedupHash`），带 `sort=ID` 会让后端返业务码 500
+ *   「实体类[X]不包含排序字段[ID]」，前端只显示「暂无数据」，看起来像"没数据"而非"排序参数错"。
+ * 须在首个 getRowKey 调用（watch immediate）之前声明，否则命中 const 的 TDZ。
+ */
+const pkName = computed(() => res.schema.value?.primaryKey || 'ID');
+/** 主键的行内键名（行已归一为 camelCase，故 EmpId → empId），供 row-key 与 getRowKey 使用 */
+const pkKey = computed(() => camel(pkName.value));
 
 // 外键关联源字典：优先用宿主注入的 props.lookups，否则按约定式自动拉取（useLookups）
 // ★ 第 3 参传当前控制器名：供 useLookups 解析**自引用外键**（树形 ParentID → 本实体自身）
@@ -476,7 +488,7 @@ watch(
     if (!isTree.value) return;
     const self: Record<string, string> = {};
     for (const r of rs) {
-      const id = getRowKey(r);
+      const id = getRowKey(r, pkKey.value);
       const nm = r.name ?? r.Name;
       if (id != null && nm != null) self[String(id)] = nm;
     }
@@ -499,11 +511,29 @@ const canDelete = computed(() => !readOnly.value);
 //  - enableSelect：显示选择列（复选框）+ 批量删除
 //  - enableTableDoubleClick：双击行打开详情
 //  - enableFooter：显示表格底部统计行（分页由分页器自身控制）
-//  - orderByKey：默认按主键排序（init 首次加载带 sort=ID）
+//  - orderByKey：仅表示后端「默认按主键排序」的意图；前端不再据此拼 sort 参数，
+//    默认排序完全交给后端 Pager（各控制器可各自覆写，见 sortState 注释）
 const showSelect = computed(() => setting.value.enableSelect !== false);
 const enableTableDoubleClick = computed(() => setting.value.enableTableDoubleClick !== false);
 const enableFooter = computed(() => setting.value.enableFooter !== false);
-const orderByKey = computed(() => setting.value.orderByKey === true);
+
+/**
+ * 用户显式选择的排序（点击表头后才非 null；第三次点击取消 → 回到 null）。
+ *
+ * ★ 前端**不得**自行决定默认排序，必须完全交给后端 Pager。
+ *   后端 `SearchData`（ReadOnlyEntityController2.cs:118）已有默认策略：
+ *   `OrderByKey && Sort 空 && OrderBy 空` → 整型主键降序；且**各控制器可各自覆写**
+ *   （LogController 用 `ID.Desc()`、AreaController 用 `ID.Asc()`、LovController 用 `OrderBy(LovCode)`）。
+ *   前端一旦硬塞 `sort=`，就等于覆盖了控制器自己的排序策略，且两侧逻辑迟早分叉。
+ *
+ * ★ 排序状态必须跨加载路径保持：首屏/翻页/搜索/增删改重载若有一处不带或带不同参数，
+ *   就会出现「首屏顺序不对、翻页后顺序变了、回第 1 页与首屏不同」——本次故障即此。
+ */
+const sortState = ref<{ sort: string; desc: boolean } | null>(null);
+/** 统一下发给后端的排序参数：仅用户显式排序时才有值，否则 undefined（后端按自身策略排序） */
+function effectiveSortParams(): Record<string, unknown> | undefined {
+  return sortState.value ? { sort: sortState.value.sort, desc: sortState.value.desc } : undefined;
+}
 // 勾选行主键集合（选择列）
 const selectedKeys = ref<(string | number)[]>([]);
 function onSelectChange(value: Array<string | number>) {
@@ -579,7 +609,8 @@ async function onClearTable() {
   try {
     const r = await clearTable(props.area, props.controller, typed);
     MessagePlugin.success(r.message);
-    res.loadData();
+    // 统一走 effectiveSortParams：保持「所有列表重载同一套排序参数」这个不变式，不留例外
+    res.loadData(effectiveSortParams());
   } catch (e: any) {
     MessagePlugin.error(e?.message ?? '清空失败');
   } finally {
@@ -839,7 +870,8 @@ function onSearch(params: Record<string, unknown> = {}) {
   if (isTree.value) res.loadAll(params);
   else {
     res.pagination.value = { ...res.pagination.value, current: 1 };
-    res.loadData(params);
+    // ★ 带上排序：否则搜索后后端回落自己的默认分支，与首屏顺序不一致
+    res.loadData({ ...params, ...effectiveSortParams() });
   }
 }
 
@@ -847,7 +879,9 @@ function onSearch(params: Record<string, unknown> = {}) {
 function onPageChange(page: { current: number; pageSize: number }) {
   if (page.current === res.pagination.value.current && page.pageSize === res.pagination.value.pageSize) return;
   res.pagination.value = { ...res.pagination.value, current: page.current, pageSize: page.pageSize };
-  res.loadData();
+  // ★ 关键：翻页必须沿用当前排序。此前不带 sort，后端回落默认分支，
+  //   导致第 N 页与第 1 页来自两套不同排序 —— 回到第 1 页的数据自然和首屏不一样。
+  res.loadData(effectiveSortParams());
 }
 
 async function init() {
@@ -873,8 +907,8 @@ async function init() {
     }
     // 树形列表必须基于完整数据集构建（分页只取当前页会断链），故走 loadAll；否则常规分页
     if (isTree.value) await res.loadAll();
-    // setting.orderByKey=true：默认按主键排序（升序），后端无自定义排序时生效
-    else await res.loadData(orderByKey.value ? { sort: 'ID', desc: false } : undefined);
+    // ★ 首屏与后续加载共用同一排序来源；未显式排序时不传 sort，由后端 Pager 按控制器自身策略排序
+    else await res.loadData(effectiveSortParams());
     // 列定义由 computed 随 schema / 字典（effectiveLookups / selfLookups）自动重建，无需手动赋值
   } catch (e: any) {
     res.error.value = '页面初始化失败：' + (e?.message ?? String(e));
@@ -888,33 +922,31 @@ function onSortChange(sort: { sortBy: string; descending: boolean } | any) {
     res.loadAll();
     return;
   }
-  const params: Record<string, unknown> = {};
-  if (sort?.sortBy) {
-    params.sort = sort.sortBy;
-    params.desc = !!sort.descending;
-  }
-  res.loadData(params);
+  // ★ 记下用户选择：后续翻页/搜索/重载都要复用它，否则排序只生效一次
+  if (sort?.sortBy) sortState.value = { sort: sort.sortBy, desc: !!sort.descending };
+  else sortState.value = null; // 取消排序（第三次点击表头）→ 回到后端默认排序
+  res.loadData(effectiveSortParams());
 }
 function onAdd() {
   editId.value = null;
   dialogVisible.value = true;
 }
 function onEdit(row: any) {
-  const id = getRowKey(row);
+  const id = getRowKey(row, pkKey.value);
   if (id == null) return;
   editId.value = id;
   editingRow.value = row;
   dialogVisible.value = true;
 }
 function onDetail(row: any) {
-  const id = getRowKey(row);
+  const id = getRowKey(row, pkKey.value);
   if (id == null) return;
   detailId.value = id;
   detailRow.value = row;
   detailVisible.value = true;
 }
 async function onDelete(row: any) {
-  const id = getRowKey(row);
+  const id = getRowKey(row, pkKey.value);
   if (id == null) return;
   const ok = await (window as any).confirm?.(t('确认删除 {p1} ?', { p1: String(row.name ?? row.Name ?? id) })) ?? true;
   if (!ok) return;
@@ -950,7 +982,8 @@ async function onBatchDelete() {
  */
 function reloadAfterMutation() {
   if (isTree.value) res.loadAll();
-  else res.loadData();
+  // ★ 增删改后重载同样沿用当前排序，避免新增行出现位置/整页顺序发生跳变
+  else res.loadData(effectiveSortParams());
 }
 function onSaved() {
   dialogVisible.value = false;

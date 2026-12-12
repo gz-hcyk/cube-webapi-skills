@@ -113,12 +113,12 @@ interface ApiListEnvelope<T> extends ApiEnvelope<T[]> {
 | `readOnly` | boolean? | **是否只读** | 表单控件 `disabled`，值只展示 |
 | `visible` | boolean? | 是否可见 | ⚠️ 实测恒为 `false`，**不可用于判断隐藏列** |
 | `sortable` | boolean? | 可排序 | 列表列 `sortable` |
-| `mapField` | string? | **映射字段指向的原始字段名**；非空 ⇒ 该字段是映射字段 ⇒ 下拉 | 控件选型 + lookups 基名（见 field-renderers.md §3.6） |
+| `mapField` | string? | **映射字段指向的原始字段名**（如 `DepartmentID`）；非空 ⇒ 该字段是映射字段 ⇒ 下拉 | 控件选型 + lookups 基名（见 field-renderers.md §3.6）。**⚠️ 只放原始字段名，绝不放字典串** |
 | `lovCode` | string? | 关联源编码（如 `Role`） | 异步下拉字典的关联源标识 |
 | `authority` | string? | 字段级权限 | 预留（实测为 `null`） |
 | `extended1~3` | any? | 扩展属性 | 预留（实测为 `null`） |
 | `map` | `Record<string,string>`? | 枚举/字典映射（值→显示） | 下拉选项 + 列表回显 label |
-| `dataSource` | `{text,value}[]` \| `Record<string,string>`（**双形态**）? | 外键/数据字典选项源 | 下拉选项（优先级低于 `map`），经 `fieldRender.dictEntries()` 归一 |
+| `dataSource` | `{text,value}[]` \| `Record<string,string>`（**双形态**）? | 外键/数据字典选项源（框架注释原文：**「多选数据源」**） | 下拉选项（优先级低于 `map`），经 `fieldRender.dictEntries()` 归一。**字典必须走这里** |
 
 > ℹ️ **`dataSource` / `lovCode` 的可得性按控制器类型分叉（2026-10-22 实测 Cube 6.13.2026.802）**：
 > - **实体控制器**（`EntityController`，字段来自 XCode 字段集合）：`SetLov` 显式下发 `lovCode`
@@ -130,6 +130,27 @@ interface ApiListEnvelope<T> extends ApiEnvelope<T[]> {
 > - ⇒ **不要用「元数据里没有字典信息」反推「该字段没有字典」**；配置页这条支路必须显式补。
 > - ⚠️ 收到对象形态的 `dataSource` 时，`Array.isArray` 判断会把它判成「无选项」而丢弃；
 >   归一化请走 `fieldRender.dictEntries()`（或自行兼容 `Object.entries`），不要只判数组。
+
+> ### ★ `mapField` 与 `dataSource` 的分工（2026-12-12，Cube 6.17.2026.1202 反编译 + 实测）
+>
+> | 属性 | 框架 XML 注释原文 | 下发 JSON | 正确用途 |
+> |------|------------------|----------|---------|
+> | `mapField` | 「映射字段」 | 有 | **值 = 原始字段名**（`DepartmentName` → `mapField="DepartmentID"`） |
+> | `dataSource` | 「**多选数据源**」 | 有 | 字典 / 值集选项（`{"1":"男","2":"女"}`） |
+> | `MapProvider` | 「映射提供者」 | **无**（`[JsonIgnore]`） | 服务端内部，前端不可见 |
+> | `valueField` | 「取值字段。列表单元格优先取该字段值，为空时回退到本字段」 | 有 | 列表列取值重定向 |
+>
+> **红线：字典串（`"1=男,2=女"`）绝不能写进 `mapField`。**
+> `mapField` 是双语义的：元数据侧读作「映射字段」⇒ 前端判成下拉；
+> 但数据侧 `EntityController.OnProject` 会把它当 **属性名** 去实体取值，取不到就**补一个同名 null 键**：
+>
+> ```json
+> // GET /api/People/Employee（错误做法实测）
+> {"empId":"T9001","gender":"1","1=男,2=女":null}   // 行键 22 → 27，列表整片空白
+> ```
+>
+> 正确做法：`OnConfigureFields` 里给 `field.DataSource` 赋 `Dictionary<string,object>`，
+> `ToDictionary()` 会单独把它展开成 `dataSource`，**实体行不受任何影响**。完整范式见 SKILL.md。
 
 > **必填判定（三级，2026-09-23 收敛，务必按此实现）**：`required` 是 UI 语义、`nullable` 是数据库约束，二者**不可互相推导**。
 > - `required === true` → 必填；

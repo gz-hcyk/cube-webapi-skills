@@ -1113,3 +1113,70 @@ function buildPayload() {
 - 判断「有没有被清空」不要看 PUT 响应体（它回显的是提交值），要**保存前后各 `GET` 一次全量对象逐键比对**。
 - 想只提交改动字段是**不可行**的：后端 `Copy(ignoreNull:false)` 决定了必须整对象回传。
 
+
+## G28 ★★★ 字典字段做成下拉后，实体列表整片空白：字典串写进了 `mapField`（2026-12-12 ATTS 实测修复）
+
+**症状（两种表现，根因同一个）**
+
+1. **列表整片空白**：人员列表像是「没有数据」——表体只有一行占位「暂无数据」，可后端 `GET /api/People/Employee` 明明返回 1 行。刷新、换浏览器、清缓存都无效。
+2. **控制台 404 噪声**：每进一个含字典字段的实体页，就冒出若干形如
+   `/api/Scheduling/1=是,0=否?pageSize=1000`、`/api/Cube/1=个人,2=班组,3=部门,4=轮班自动?pageSize=1000` 的请求，全是 404。
+
+**根因：`DataField.mapField` 是双语义的，而字典串只满足其中一半**
+
+`mapField` 被两处代码以两种含义读取：
+
+| 读取方 | 语义 | 拿到 `"1=男,2=女"` 时的行为 |
+|---|---|---|
+| 元数据侧（前端 `isMapDictField`/`isMappedField`） | 「映射字段」标记 | ✅ 判成下拉，**看起来生效了** |
+| 数据侧（`EntityController.OnProject` 行投影） | **属性名**，要去实体取值 | ❌ 实体没这个属性 ⇒ **补一个同名 `null` 键** |
+
+于是行 JSON 被污染（实测 `GET /api/People/Employee`）：
+
+```json
+{"empId":"T9001","gender":"1","1=男,2=女,9=未填":null,
+ "postCategory":1,"1=教师,2=管理,3=教辅,4=工勤":null, ...}
+```
+
+行键数 **22 → 27**。前端按列配置渲染、按 `row-key` 取行，行里多出的怪键导致整片错位，最终只剩「暂无数据」。
+
+而前端 `useLookups` 的 `fkFields` 过滤器当时只判「`mapField` 非空即外键」，于是把字典串当**控制器名**去探测 → 上面那批 404。
+
+**修法（后端改载体 + 前端加判别，两处都要改）**
+
+后端：字典写 `DataSource`，`MapField` 只放原始字段名。`DataSource` 带 `[JsonIgnore]` 但 `ToDictionary()` 会单独展开它，**不影响实体行**。
+
+```csharp
+// Common/DictionaryFields.cs
+foreach (var f in fields)
+{
+    if (!f.MapField.IsNullOrEmpty() || !f.DataSource.IsNullOrEmpty()) continue; // 外键/枚举已有值，不动
+    var dict = Parse(f.Description);        // "1=男,2=女,9=未填" → Dictionary<string,object>
+    if (dict != null) f.DataSource = dict;  // ★ 只写 DataSource
+}
+```
+
+前端：`useLookups.load()` 的 `fkFields` 过滤器在 `lovCode` 判定**之前**插一条
+
+```ts
+import { isMapDictField } from './fieldRender';
+// …
+if (isMapDictField(f)) return false;  // 字典串不是外键：选项已内含在串里，不能拿它当控制器名探测
+```
+
+`isMapDictField(f)` 判据是 `mapField` 含 `= , ，`（`fieldRender.ts` 的 `MAP_DICT_SHAPE`），与 `isMappedField`（纯标识符）互为补集。
+
+**验收判据（三条必须同时成立）**
+
+| 判据 | 检查方式 | 反例特征 |
+|---|---|---|
+| 实体行无假列 | `GET /api/{area}/{ctrl}` 行键数与列数一致，无任何含 `=` 的键 | 行键里出现字典串且值为 `null` |
+| 元数据字典在 `dataSource` | `Meta` 的 `list`/`form`/`add`/`detail` 四段都有 `dataSource`，且**无字段 `mapField` 含 `=`** | `mapField` 里是 `"1=男,2=女"` |
+| 前端零 404 噪声 | 页面控制台无 `/api/{区域}/1=…` 请求 | 有 `?pageSize=1000` 的字典串探测 |
+
+**排查提示**
+
+- 「列表空白但接口有数据」**先看接口返回的行键**，不要先怀疑分页或权限。行键里出现列里没有的怪键 ⇒ 就是本坑。
+- 「`Meta` 里字典看着是对的」**不能证明没问题**：`mapField` 塞字典串时 `Meta` 也确实是下拉，正是这一点让人误判成「已经好了」。必须再抓一次**实体数据接口**。
+- `DataSource` / `MapProvider` / `ValueField` 三者别混：`DataSource` = 多选数据源（字典），`MapProvider` = 映射提供者（`[JsonIgnore]` 不下发），`ValueField` = 列表取值重定向。
+- 判别函数不要自己写正则：用 `isMapDictField` / `isMappedField`，否则 `RoleNames`（复数外键）与字典串的边界会再次判错。

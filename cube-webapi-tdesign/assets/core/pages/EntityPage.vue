@@ -39,6 +39,7 @@ import { useRoute } from 'vue-router';
 import ListPage from '@/components/cube/ListPage.vue';
 import ConfigView from '@/components/cube/ConfigView.vue';
 import DbView from '@/components/cube/DbView.vue';
+import { entityTitleOf } from '@/api/menuTitles';
 import { SPECIAL_CONTROLLERS, type SpecialDescriptor } from '@/specialControllers';
 
 /**
@@ -64,7 +65,10 @@ const route = useRoute();
 
 const area = computed(() => props.area ?? (route.params.area as string));
 const controller = computed(() => props.controller ?? (route.params.controller as string));
-const title = computed(() => props.title ?? `${area.value} / ${controller.value}`);
+// 标题一律取后端菜单 displayName（= 实体 DisplayName，如「值集管理」），**不再拼 `${area}/${controller}`**：
+// 后者会把 `Admin / Lov` 这类内部路径直接暴露给用户，与顶栏面包屑（已走 titleOf）形成两套命名，
+// 同一屏出现「系统管理 > 值集管理」与「Admin / Lov」两种说法。铁律 M1：业务名称唯一权威在后端。
+const title = computed(() => props.title || entityTitleOf(area.value, controller.value));
 // 命中单列处理注册表 → 渲染其专属组件；否则走标准 ListPage
 const special = computed<SpecialDescriptor | null>(
   () => SPECIAL_CONTROLLERS[`${area.value}/${controller.value}`] ?? null,

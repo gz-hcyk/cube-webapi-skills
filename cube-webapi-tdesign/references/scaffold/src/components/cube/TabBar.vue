@@ -13,12 +13,23 @@
         @contextmenu.prevent="onContextMenu($event, t)"
       >
         <span class="tab-text" :title="t.label">{{ t.label }}</span>
-        <t-icon
+        <!-- 关闭按钮必须包一层原生元素承载 click：
+             t-icon 的 onClick 走的是 TDesign 自己的约定（以 `{ e }` 包装后回调，见
+             tdesign-icons-vue-next/esm/components/close.js），不是原生事件对象。
+             直接在 t-icon 上写 `@click.stop` 时，Vue 的 stop 修饰符会执行
+             `arg.stopPropagation()`，而 `{ e }` 上没有这个方法 → 抛 TypeError，
+             close() 根本没执行，事件继续冒泡到 .tab-item 触发 go()，
+             表现为「点 X 没关掉、反而又跳到同一个标签」。
+             因此事件绑在原生 span 上，图标只作视觉。 -->
+        <span
           v-if="!t.pinned"
-          name="close"
           class="tab-close"
+          role="button"
+          :aria-label="`关闭 ${t.label}`"
           @click.stop="close(t)"
-        />
+        >
+          <t-icon name="close" />
+        </span>
       </div>
     </div>
     <t-dropdown :options="menuOptions" trigger="click" @click="onMenuPick">
@@ -32,7 +43,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { titleOf, areaTitleOf } from '@/api/menuTitles'
+import { entityTitleOf, useMenuVersion } from '@/api/menuTitles'
 import { bumpPageReload } from '@/utils/pageReload'
 
 /**
@@ -98,7 +109,10 @@ function labelFor(path: string): string {
   const seg = pure.split('/').filter(Boolean)
   // /entity/:area/:controller
   if (seg[0] === 'entity' && seg.length >= 3) {
-    const t = titleOf(seg[1], seg[2]) || `${areaTitleOf(seg[1])} / ${seg[2]}`
+    // 统一走 entityTitleOf（菜单 displayName → 控制器名），不在本组件内拼 `区域 / 控制器`：
+    // 旧写法 `areaTitleOf(area) + ' / ' + controller` 在菜单未就绪时会产出 `/ Lov` 这种空前缀
+    // （areaTitleOf 返回空串，模板串把空串也拼了进去），是首屏标签难看的直接成因。
+    const t = entityTitleOf(seg[1], seg[2])
     if (t) return t
   }
   return seg.length ? decodeURIComponent(seg[seg.length - 1]) : HOME.label
@@ -114,6 +128,29 @@ function addTab(path: string) {
   tabs.value.push({ path, label: labelFor(path) })
   persist()
 }
+
+const menuVersion = useMenuVersion()
+
+/**
+ * 菜单树就绪后**重算全部标签**（修时序缺陷）。
+ *
+ * 起因：标签文字只在 `route.fullPath` 变化时算一次并落 `sessionStorage`，而菜单树是异步拉的。
+ * 首屏直接打开 `/entity/Admin/Lov` 时菜单往往还没到，标签会把控制器名甚至 `/ Lov` 固化下来，
+ * 之后再怎么切页都不纠正；`sessionStorage` 又让错误标题跨刷新存活。
+ * 面包屑因为是 computed（依赖 titles/areaTitles）能自动更新，标签不能，故显式订阅版本号。
+ * 只重算文字、不动顺序与活动态，避免打断用户操作。
+ */
+watch(menuVersion, () => {
+  let changed = false
+  for (const t of tabs.value) {
+    const next = labelFor(t.path)
+    if (next && next !== t.label) {
+      t.label = next
+      changed = true
+    }
+  }
+  if (changed) persist()
+})
 
 watch(
   () => route.fullPath,
@@ -228,9 +265,18 @@ function onContextMenu(_e: MouseEvent, t: TabItem) {
   white-space: nowrap;
   font-size: 13px;
 }
+/* 关闭按钮：原生 span 承载点击（原因见模板注释），尺寸与图标对齐 */
 .tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   font-size: 14px;
+  line-height: 1;
   border-radius: 50%;
+  flex: 0 0 auto;
+  color: inherit;
 }
 .tab-close:hover {
   background: var(--td-bg-color-component-hover);
