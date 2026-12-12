@@ -952,7 +952,7 @@ export function resolveCell(
 
   // 2) 展示型 itemType（与表单控件无关，纯回显形态）
   if (it === 'password') return { ...base, kind: 'password', text: '••••••' };
-  if (it.startsWith('image') || it === 'avatar' || it === 'attachment') return { ...base, kind: 'image', text: raw };
+  if (isMediaField(f)) return { ...base, kind: 'image', text: raw };
   if (it === 'color') return { ...base, kind: 'color', text: raw };
   if (it.startsWith('file')) return { ...base, kind: 'file', text: raw };
   if (it === 'icon') return { ...base, kind: 'icon', text: raw };
@@ -1088,6 +1088,38 @@ export function renderCellView(h: any, cv: CellView, f?: DataField): any {
 // ---------- 列 / 表单项生成（统一使用选型函数）----------
 
 /**
+ * 图像类 `itemType` 的判定（单源，供 `resolveCell` 与列宽计算共用）。
+ *
+ * 为什么必须单源：`resolveCell` 早先写作 `it.startsWith('image') || it === 'avatar' || it === 'attachment'`，
+ * 而 `estimateColWidth` 只写了 `item === 'image'`。两处判定不一致的直接后果是
+ * **头像列（`itemType=avatar`）按文本列拿到了 88 的流体权重**，在窄容器里被压到
+ * 28px（见 `estimateColWidth` 注释中的实测），图片完全不可见。
+ * 判定逻辑只允许有一份，否则新增一个 `imagexxx` 变体时必然再次漏掉某一边。
+ */
+export function isMediaField(f: DataField): boolean {
+  const it = (f.itemType ?? '').toString().trim().toLowerCase();
+  return it.startsWith('image') || it === 'avatar' || it === 'attachment';
+}
+
+/**
+ * 必须用**固定 px** 而不是百分比折算的列宽（返回 null 表示该列走流体百分比）。
+ *
+ * 判据：单元格内是**像素级定尺元素**——图片 48×48、字体图标 18px。
+ * 这类内容被压窄不是「截断后可读」，而是**直接消失**（列宽 < 左右 padding 之和时
+ * 内容区为负）。文本列压窄最差是省略号 + tooltip，二者不可用同一条折算规则。
+ *
+ * 数值推导（`--td-comp-paddingLR-l` 实测 16px，左右共 32px）：
+ *   · 图像：48 + 32 = 80 → 取 88，留 8px 呼吸位，避免图片贴边
+ *   · 图标：18 + 32 = 50 → 取 80，与图像列视觉对齐（同为图标语义的列不宜比图像窄太多）
+ */
+export function mediaColWidth(f: DataField): number | null {
+  const it = (f.itemType ?? '').toString().trim().toLowerCase();
+  if (isMediaField(f)) return 88;
+  if (it === 'icon') return 80;
+  return null;
+}
+
+/**
  * 估算一列的**显示权重**（单位 px，仅用于按比例分配宽度，不是最终渲染宽度）。
  *
  * ── 为什么需要它（2026-12-12 实测）──────────────────────────────────────
@@ -1105,6 +1137,16 @@ export function renderCellView(h: any, cv: CellView, f?: DataField): any {
  * 按「这类字段最窄要多少像素才不至于看不清」定基准，再用两个约束修正：
  *   · `length` 上调（列表场景 length 语义是列宽上限，长文本列给宽些）；
  *   · **表头文字宽度是硬下限**——表头折行比内容截断更难看。
+ *
+ * ── ⚠️ 媒体列（图像/头像/图标）例外：不能折算百分比 ────────────────────
+ * 像素级的媒体元素对「比例折算」是零容忍的：图片固定 48×48，单元格左右 padding
+ * 各 16px（`--td-comp-paddingLR-l` = 16px），故列宽必须 ≥ 80px 才不裁图。
+ * 但按权重折百分比时，头像这种「88 权重 / 全表 2600+ 总权重」的窄列会被压到：
+ *   容器 906px → 列宽 28.1px → 扣 32px padding 后内容区 **−3.9px** → 图片完全不可见
+ *   （Admin/User 实测：行首只剩一条红边，正是此因）。
+ * 文本列被压窄只是「截断 + tooltip」，尚可读；媒体列被压窄是「彻底看不见」，
+ * 二者性质不同，不能用同一条折算规则。故媒体列在 ListPage 里以**固定 px** 出列，
+ * 见 `mediaColWidth()`（列宽唯一的固定宽度出口）与 `isMediaField()`。
  */
 export function estimateColWidth(f: DataField): number {
   const t = ((f.typeName ?? f.type ?? '') as string).trim().toLowerCase();
@@ -1118,11 +1160,13 @@ export function estimateColWidth(f: DataField): number {
   }
 
   let w: number;
-  if (t.includes('datetime')) w = 172;
+  // 媒体列优先判定：图片/头像列的 typeName 通常是 string，但即便被声明成其他类型，
+  // 媒体语义也必须压过类型语义（否则会拿到文本列权重，见上方例外说明）。
+  if (isMediaField(f)) w = 88;
+  else if (t.includes('datetime')) w = 172;
   else if (t.includes('date')) w = 128;
   else if (t === 'time' || t === 'timespan') w = 104;
   else if (t === 'boolean' || t === 'bool') w = 84;
-  else if (item === 'image') w = 88;
   else if (item === 'color') w = 112;
   else if (item === 'icon') w = 80;
   else if (item === 'file') w = 104;
@@ -1153,16 +1197,18 @@ export function estimateColWidth(f: DataField): number {
  *
  * ── 产出两族宽度（2026-12-12 实测结论）────────────────────────────────
  *   · 流体列（带 `_w`、无 `width`）→ **纯百分比**：`(w / total * 100)%`
- *   · 固定列（带数字 `width`，如操作列）→ **原样保留 px**
+ *   · 固定列（带数字 `width`）→ **原样保留 px**。目前有两个来源：
+ *       ① 行末操作列（ListPage 按按钮数推 `176 + 实体动作数×96`）；
+ *       ② **媒体列**（图像/头像/图标，见 `mediaColWidth()`）——像素级元素不能折算比例。
  *
  * 权重 `_w` 与固定列 `width` 是**同一量纲（px 当量）**，故 `total` = Σ权重 + Σ固定宽
  * 就是「这张表的理想总宽」。浏览器在 `table-layout: fixed` 下按 total 与容器宽的关系分两种：
  *   · 容器 < total（挤）：**固定列优先拿满**，百分比列等比压缩；
  *   · 容器 > total（松）：百分比列按自身百分比精确放大，**剩余全部给固定列**。
- * 两条分支合起来即「总宽恒等于容器宽，永不横向滚动」，且操作列任何宽度下都不低于其 px。
- * 实测（Chromium 151，8 数据列 + 256px 操作列，total=1652）：
- *   容器 768 → 数据列 512 + 操作列 256；1024 → 768+256；1320 → 1064+256；
- *   1440 → 1161+279；1920 → 1548+372。五档均无横向滚动条。
+ * 两条分支合起来即「总宽恒等于容器宽，永不横向滚动」，且固定列任何宽度下都不低于其 px。
+ * 实测（Chromium 151，13 数据列 + 88px 头像列 + 368px 操作列，total=2632）：
+ *   容器 640/768/906/1024/1280/1440/1684/1920 八档，头像列恒为 88px、
+ *   内容区恒为 56px（48px 图片 + 8px 呼吸位），九档均无横向滚动条。
  *
  * ── ⚠️ 为什么数据列不能写 `calc((100% - 256px) * r)` ────────────────────
  * 该写法在 `<col>` 上**被浏览器直接忽略**（CSSOM 仍会把它化简成 `calc(9% - 23.2px)`，
@@ -1266,6 +1312,7 @@ export function buildColumns(
       //   `col.resize.maxWidth`（拖拽调宽的范围上限），`base-table.mjs` 的 `renderColGroup()`
       //   只输出 `width` 与 `minWidth`，`col.maxWidth` 没有任何读取点。
       //   保留为死代码会让人以为「已经限宽了」，故改为内部权重字段 `_w`。
+      const mediaW = mediaColWidth(f);
       return {
         colKey: key,
         title: f.displayName,
@@ -1275,8 +1322,13 @@ export function buildColumns(
         // TDesign 表头 th 的属性来源是 `col.attrs`（thead.mjs：mergeProps({...}, attrs, ...)），
         // 不是 `ellipsisTitle`——后者虽原生带 tooltip，但换 320ms 后才出现，且表头无需那么多结构。
         attrs: f.displayName ? { title: String(f.displayName) } : undefined,
-        // 权重（px 当量）由 ListPage 交给 applyColumnWidths 折算成百分比，此处不直接产出 width
-        _w: estimateColWidth(f),
+        // 宽度：媒体列（图像/头像/图标）出**固定 px**，其余出权重 `_w` 交给
+        // ListPage → applyColumnWidths 折成百分比。二者互斥：
+        //   · 媒体列一旦参与百分比折算，窄容器下会被压到不足 padding 宽 → 内容区为负 →
+        //     图片彻底不可见（Admin/User 头像列实测 28.1px / 内容区 −3.9px）。
+        //   · 固定 px 列的代价是「容器更窄时不收缩」，但它同时是固定列的优先级——
+        //     applyColumnWidths 的 total 已把它计入，故总宽仍然恒等于容器宽，不会横滚。
+        ...(mediaW != null ? { width: mediaW } : { _w: estimateColWidth(f) }),
         ellipsis: true,
         sortable: f.sortable ? true : undefined,
         // ★ 单元格形态单源：不在这里写分支链，一律交给 resolveCell + renderCellView。
